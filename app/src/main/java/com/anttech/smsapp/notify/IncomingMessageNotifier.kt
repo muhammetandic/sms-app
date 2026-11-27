@@ -14,6 +14,7 @@ import android.text.style.ForegroundColorSpan
 import androidx.annotation.ColorRes
 import androidx.annotation.StringRes
 import androidx.core.app.NotificationCompat
+import androidx.core.app.Person
 import androidx.core.app.RemoteInput
 import androidx.core.content.ContextCompat
 import com.anttech.smsapp.EXTRA_CONVERSATION_ID
@@ -23,6 +24,9 @@ import com.anttech.smsapp.sms.receive.InboundMessage
 
 /**
  * Posts the notification for a newly stored inbound message.
+ *
+ * Messages from one conversation fold into a single `MessagingStyle` entry, so a
+ * burst from one sender stays expandable instead of replacing its own history.
  *
  * The tap action goes straight to the thread as a `PendingIntent`. Since Android
  * 10 the app cannot start an activity from a background broadcast, so this must
@@ -60,6 +64,7 @@ class IncomingMessageNotifier(context: Context) {
             messageId = messageId,
             conversationId = conversationId,
             displayName = displayName,
+            newLine = NotificationHistory.Line(bodyText(message.body), message.timestampMillis),
         )
 
     /**
@@ -108,6 +113,7 @@ class IncomingMessageNotifier(context: Context) {
         conversationId: Long?,
         displayName: String?,
         replyHistory: CharSequence? = null,
+        newLine: NotificationHistory.Line? = null,
     ) {
         // Guarded inline rather than behind the NotificationChannels helper so
         // the check is visible here. The SDK_INT term is required in practice:
@@ -131,6 +137,17 @@ class IncomingMessageNotifier(context: Context) {
         val title = displayName?.takeIf { it.isNotBlank() } ?: address
         val text = bodyText(body)
         val conversation = conversationId ?: -1L
+        // A re-post after a quick reply normally finds the group already here.
+        // The fallback covers a reply arriving in a fresh process, where the
+        // shade still holds the previous entry but this process has no memory
+        // of it: one line is better than an empty conversation style.
+        val lines = newLine?.let { NotificationHistory.record(conversationId, it) }
+            ?: NotificationHistory.lines(conversationId).ifEmpty {
+                NotificationHistory.record(
+                    conversationId,
+                    NotificationHistory.Line(text, System.currentTimeMillis()),
+                )
+            }
 
         val contentIntent = PendingIntent.getActivity(
             appContext,
@@ -143,6 +160,27 @@ class IncomingMessageNotifier(context: Context) {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
+        // A swipe discards the entry without going through any of the app's
+        // read or delete paths, so the group has to be dropped here too. Without
+        // this the next message would re-open a conversation the user cleared.
+        val dismissIntent = PendingIntent.getBroadcast(
+            appContext,
+            dismissRequestCode(conversation),
+            NotificationActionReceiver.intent(
+                appContext,
+                NotificationActionReceiver.ACTION_DISMISSED,
+                conversation,
+                messageId,
+            ),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+        val sender = Person.Builder().setName(title).build()
+        // No conversation title: a one-to-one thread is already named by the
+        // sender. Adding both would make the shade render "Name: Name".
+        val messagingStyle = NotificationCompat.MessagingStyle(sender)
+        lines.forEach { messagingStyle.addMessage(it.body, it.timestampMillis, sender) }
+
         val builder = NotificationCompat.Builder(appContext, NotificationChannels.INCOMING_MESSAGES)
             .setSmallIcon(R.drawable.ic_notification)
             // Accent colour: the platform tints the notification's app name and
@@ -151,8 +189,10 @@ class IncomingMessageNotifier(context: Context) {
             // notification and could not tell the options apart.
             .setColor(ContextCompat.getColor(appContext, R.color.notification_accent))
             .setContentTitle(title)
-            .setContentText(text)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setContentText(lines.last().body)
+            // MessagingStyle is the foldable conversation template: every line
+            // stays in one entry rather than the last one replacing the rest.
+            .setStyle(messagingStyle)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setAutoCancel(true)
@@ -162,6 +202,7 @@ class IncomingMessageNotifier(context: Context) {
             // posts without this flag and alerts normally again.
             .setOnlyAlertOnce(replyHistory != null)
             .setContentIntent(contentIntent)
+            .setDeleteIntent(dismissIntent)
 
         // Reply first, so the direct-reply slot is the primary action when it
         // is enabled. Each remaining action is independently configurable.
@@ -303,12 +344,16 @@ class IncomingMessageNotifier(context: Context) {
             NotificationActionReceiver.ACTION_MARK_SPAM -> 1
             else -> 2
         }
-        // The stride is the number of distinct actions, so no two actions of the
-        // same conversation can resolve to the same request code. The slot is
-        // collision-free per conversation (sequential row id), unlike the old
+        // The stride is the number of distinct request slots, so no two actions
+        // of the same conversation can resolve to the same request code. The slot
+        // is collision-free per conversation (sequential row id), unlike the old
         // modulo which collapsed any two conversations whose ids differed by 1000.
         return ACTION_REQUEST_BASE + (NotificationIds.requestSlot(conversationId) * ACTION_STRIDE) + slot
     }
+
+    /** The dismiss broadcast owns the slot after the four action buttons. */
+    private fun dismissRequestCode(conversationId: Long): Int =
+        ACTION_REQUEST_BASE + (NotificationIds.requestSlot(conversationId) * ACTION_STRIDE) + DISMISS_SLOT
 
     /**
      * The notification text for an incoming message. Falls back to a generic
@@ -319,7 +364,8 @@ class IncomingMessageNotifier(context: Context) {
 
     private companion object {
         const val ACTION_REQUEST_BASE = 100_000
-        const val ACTION_STRIDE = 4
+        const val ACTION_STRIDE = 5
+        const val DISMISS_SLOT = 4
 
         const val ACTION_REPLY = NotificationActionReceiver.ACTION_REPLY
         const val ACTION_MARK_READ = NotificationActionReceiver.ACTION_MARK_READ

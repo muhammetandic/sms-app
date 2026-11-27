@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
+import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import androidx.test.core.app.ApplicationProvider
 import com.anttech.smsapp.R
@@ -54,6 +55,7 @@ class IncomingMessageNotifierTest {
             android.Manifest.permission.POST_NOTIFICATIONS,
         )
         manager = context.getSystemService(NotificationManager::class.java)
+        NotificationHistory.clear(3L)
     }
 
     private fun posted(conversationId: Long = 3L): Notification =
@@ -63,6 +65,9 @@ class IncomingMessageNotifierTest {
 
     private fun actions(conversationId: Long = 3L): List<Notification.Action> =
         posted(conversationId).actions.orEmpty().toList()
+
+    private fun style(conversationId: Long = 3L): NotificationCompat.MessagingStyle? =
+        NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(posted(conversationId))
 
     private fun actionIntent(index: Int, conversationId: Long = 3L): Intent {
         val pending = actions(conversationId)[index].actionIntent
@@ -291,5 +296,42 @@ class IncomingMessageNotifierTest {
         )
 
         assertEquals("+15551234567", posted().extras.getString(Notification.EXTRA_TITLE))
+    }
+
+    /**
+     * MessagingStyle is the shade's foldable conversation template: every line
+     * must stay in the entry, in arrival order, instead of the newest replacing
+     * the one before it.
+     */
+    @Test
+    fun `messages from one sender fold into a single notification`() {
+        val notifier = IncomingMessageNotifier(context)
+        notifier.notify(message.copy(body = "first"), messageId = 7L, conversationId = 3L)
+        notifier.notify(message.copy(body = "second"), messageId = 8L, conversationId = 3L)
+
+        assertEquals(1, shadowOf(manager).size())
+        assertEquals(
+            listOf("first", "second"),
+            style()?.messages?.map { it.text.toString() },
+        )
+    }
+
+    @Test
+    fun `swiping the notification drops the folded history`() {
+        val notifier = IncomingMessageNotifier(context)
+        notifier.notify(message.copy(body = "first"), messageId = 7L, conversationId = 3L)
+        notifier.notify(message.copy(body = "second"), messageId = 8L, conversationId = 3L)
+
+        val dismiss = requireNotNull(shadowOf(posted().deleteIntent).savedIntent) {
+            "notification carried no dismiss intent"
+        }
+        NotificationActionReceiver().onReceive(context, dismiss)
+        NotificationActionReceiver.awaitIdle()
+
+        notifier.notify(message.copy(body = "third"), messageId = 9L, conversationId = 3L)
+        assertEquals(
+            listOf("third"),
+            style()?.messages?.map { it.text.toString() },
+        )
     }
 }

@@ -79,6 +79,15 @@ class NotificationActionReceiver(
         conversationId: Long,
         messageId: Long,
     ) {
+        // The system fires the delete intent when the user swipes the entry
+        // away. No store write follows that gesture, but the folded lines must
+        // still go: otherwise the next message would re-open an old thread.
+        if (action == ACTION_DISMISSED) {
+            NotificationHistory.clear(conversationId)
+            Log.d(LogTags.RECEIVE, "Cleared dismissed notification for conversation $conversationId")
+            return
+        }
+
         val repository = DataGraph.get(context).messageRepository
         val conversationRepository = DataGraph.get(context).conversationRepository
 
@@ -166,6 +175,7 @@ class NotificationActionReceiver(
     }
 
     private fun cancel(context: Context, conversationId: Long) {
+        NotificationHistory.clear(conversationId)
         context.getSystemService(NotificationManager::class.java)
             ?.cancel(NotificationIds.forConversation(conversationId))
     }
@@ -181,6 +191,9 @@ class NotificationActionReceiver(
         const val ACTION_MARK_READ = "mark_read"
         const val ACTION_MARK_SPAM = "mark_spam"
         const val ACTION_DELETE = "delete"
+        // Not a user-facing button: the system sends this when the entry is
+        // swiped away. Kept out of ALL_ACTIONS so settings never offers it.
+        const val ACTION_DISMISSED = "dismissed"
 
         /**
          * Every configurable quick action, in the order the settings screen

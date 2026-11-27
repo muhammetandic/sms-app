@@ -65,6 +65,7 @@ object NotificationIds {
  * has to check first.
  */
 fun cancelConversationNotification(context: Context, conversationId: Long) {
+    NotificationHistory.clear(conversationId)
     context.getSystemService(NotificationManager::class.java)
         ?.cancel(NotificationIds.forConversation(conversationId))
 }
