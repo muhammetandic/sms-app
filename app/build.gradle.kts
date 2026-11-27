@@ -127,8 +127,6 @@ dependencies {
 
     implementation(libs.google.play.services.auth)
 
-    implementation(libs.coil.compose)
-
     debugImplementation(libs.androidx.ui.tooling)
 
     testImplementation(libs.junit)
