@@ -190,15 +190,19 @@ class SmsSendCoordinator(
     }
 
     fun onDelivered(token: Long, rowId: Long) {
-        val tracker = trackers.trackerFor(token)
-        if (tracker != null) {
-            persist(rowId, tracker.markDelivered())
-            return
-        }
-        // A delivery report survived a process death without its tracker; the
-        // row is delivered now regardless of the parts that reportedly sent it.
         scope.launch {
-            DataGraph.get(appContext).messageRepository.updateOutgoingDelivery(rowId, System.currentTimeMillis())
+            resultMutex.withLock {
+                val tracker = trackers.trackerFor(token)
+                if (tracker != null) {
+                    persist(rowId, tracker.markDelivered())
+                } else {
+                    // A delivery report survived a process death without its
+                    // tracker; the row is delivered now regardless of the parts
+                    // that reportedly sent it.
+                    DataGraph.get(appContext).messageRepository
+                        .updateOutgoingDelivery(rowId, System.currentTimeMillis())
+                }
+            }
         }
     }
 
@@ -225,7 +229,9 @@ class SmsSendCoordinator(
                     // than on a later read.
                     repository.updateOutgoingDelivery(rowId, System.currentTimeMillis())
 
-                outcome.isSuccess -> repository.updateOutgoingStatus(rowId, MessageStatus.SENT)
+                // A delivery callback may persist first; only promote a row
+                // that is still SENDING so a delayed sent result cannot downgrade it.
+                outcome.isSuccess -> repository.markOutgoingSent(rowId)
                 // Keep the platform code behind the failure so the thread can
                 // name it instead of only showing "failed".
                 else -> {

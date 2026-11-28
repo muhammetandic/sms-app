@@ -409,7 +409,12 @@ private fun SmsNavHost(
         // and neither list can hold a row the other still claims.
         composable(Routes.SPAM) {
             val viewModel: SpamViewModel = viewModel(
-                factory = SpamViewModel.factory(conversationRepository, contactNames, yesterdayLabel),
+                factory = SpamViewModel.factory(
+                    conversationRepository,
+                    contactNames,
+                    yesterdayLabel,
+                    isSmsRoleHeld,
+                ),
             )
             SpamRoute(
                 viewModel = viewModel,
@@ -417,6 +422,7 @@ private fun SmsNavHost(
                     navController.navigate(Routes.thread(row.id, row.address))
                 },
                 onBack = { navController.popBackStack() },
+                isReadOnly = !roleHeldNow,
             )
         }
 
@@ -427,7 +433,12 @@ private fun SmsNavHost(
         // returns it to the inbox on its own.
         composable(Routes.ARCHIVE) {
             val viewModel: ArchiveViewModel = viewModel(
-                factory = ArchiveViewModel.factory(conversationRepository, contactNames, yesterdayLabel),
+                factory = ArchiveViewModel.factory(
+                    conversationRepository,
+                    contactNames,
+                    yesterdayLabel,
+                    isSmsRoleHeld,
+                ),
             )
             ArchiveRoute(
                 viewModel = viewModel,
@@ -435,6 +446,7 @@ private fun SmsNavHost(
                     navController.navigate(Routes.thread(row.id, row.address))
                 },
                 onBack = { navController.popBackStack() },
+                isReadOnly = !roleHeldNow,
             )
         }
 

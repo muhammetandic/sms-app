@@ -18,6 +18,7 @@ fun ArchiveRoute(
     viewModel: ArchiveViewModel,
     onOpenConversation: (ConversationRow) -> Unit,
     onBack: () -> Unit,
+    isReadOnly: Boolean,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
 
@@ -30,6 +31,7 @@ fun ArchiveRoute(
         emptyText = R.string.archive_empty,
         restoreLabel = R.string.archive_restore,
         state = state,
+        isReadOnly = isReadOnly,
         onOpenConversation = onOpenConversation,
         onRestore = viewModel::restore,
         onRestoreMany = viewModel::restore,

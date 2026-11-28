@@ -353,6 +353,7 @@ fun ThreadScreen(
     selectedBubble?.let { bubble ->
         MessageBubbleSheet(
             bubble = bubble,
+            canDelete = !state.isReadOnly,
             onDismiss = { selectedBubble = null },
             onCopy = {
                 selectedBubble = null
@@ -395,7 +396,7 @@ fun ThreadScreen(
                 TextButton(
                     onClick = {
                         pendingDelete = null
-                        onDeleteMessage(bubble.id)
+                        if (!state.isReadOnly) onDeleteMessage(bubble.id)
                     },
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
                 ) {
@@ -683,6 +684,7 @@ private fun StatusLabel(status: MessageStatus) {
 @Composable
 private fun MessageBubbleSheet(
     bubble: MessageBubble,
+    canDelete: Boolean,
     onDismiss: () -> Unit,
     onCopy: () -> Unit,
     onShare: () -> Unit,
@@ -747,13 +749,15 @@ private fun MessageBubbleSheet(
                 onClick = onResend,
             )
         }
-        SheetAction(
-            icon = { Icon(Icons.Filled.Delete, contentDescription = null) },
-            label = stringResource(R.string.dialog_delete),
-            labelColor = MaterialTheme.colorScheme.error,
-            iconColor = MaterialTheme.colorScheme.iconDelete,
-            onClick = onDelete,
-        )
+        if (canDelete) {
+            SheetAction(
+                icon = { Icon(Icons.Filled.Delete, contentDescription = null) },
+                label = stringResource(R.string.dialog_delete),
+                labelColor = MaterialTheme.colorScheme.error,
+                iconColor = MaterialTheme.colorScheme.iconDelete,
+                onClick = onDelete,
+            )
+        }
     }
 }
 

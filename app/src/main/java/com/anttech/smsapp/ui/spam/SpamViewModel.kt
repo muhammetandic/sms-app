@@ -31,6 +31,7 @@ import java.time.ZoneId
 class SpamViewModel(
     private val repository: ConversationRepository,
     private val contactNames: ContactNameResolver? = null,
+    private val isSmsRoleHeld: () -> Boolean = { true },
     /**
      * Resource-resolved stand-in for the hardcoded "Yesterday" that
      * [TimeFormat.conversationTimestamp] falls back to. Injected rather than read
@@ -91,11 +92,13 @@ class SpamViewModel(
 
     /** Deletes a conversation and every message it holds, permanently. */
     fun deleteConversation(conversationId: Long) {
+        if (!isSmsRoleHeld()) return
         viewModelScope.launch { repository.deleteConversation(conversationId) }
     }
 
     /** Deletes several conversations and everything they hold, permanently. */
     fun delete(ids: Set<Long>) {
+        if (!isSmsRoleHeld()) return
         viewModelScope.launch { repository.deleteConversations(ids) }
     }
 
@@ -117,10 +120,11 @@ class SpamViewModel(
             repository: ConversationRepository,
             contactNames: ContactNameResolver? = null,
             yesterdayLabel: String,
+            isSmsRoleHeld: () -> Boolean = { true },
         ) = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                SpamViewModel(repository, contactNames, yesterdayLabel) as T
+                SpamViewModel(repository, contactNames, isSmsRoleHeld, yesterdayLabel) as T
         }
     }
 }

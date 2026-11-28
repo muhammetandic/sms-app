@@ -269,12 +269,14 @@ fun ConversationsScreen(
                                 tint = MaterialTheme.colorScheme.iconArchive,
                             )
                         }
-                        IconButton(onClick = { pendingDelete = selectedIds }) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_action_delete),
-                                contentDescription = deleteLabel,
-                                tint = MaterialTheme.colorScheme.iconDelete,
-                            )
+                        if (!state.isReadOnly) {
+                            IconButton(onClick = { pendingDelete = selectedIds }) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_action_delete),
+                                    contentDescription = deleteLabel,
+                                    tint = MaterialTheme.colorScheme.iconDelete,
+                                )
+                            }
                         }
                         // Pin and the read-state actions sit in the overflow
                         // rather than the bar: with these three plus the close
@@ -402,7 +404,7 @@ fun ConversationsScreen(
             onConfirm = {
                 pendingDelete = null
                 selectedIds = emptySet()
-                onDeleteConversations(ids)
+                if (!state.isReadOnly) onDeleteConversations(ids)
             },
             onDismiss = { pendingDelete = null },
         )

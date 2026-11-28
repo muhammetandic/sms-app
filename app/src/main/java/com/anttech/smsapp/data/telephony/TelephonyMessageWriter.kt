@@ -110,6 +110,7 @@ class PlatformTelephonyMessageWriter(context: Context) : TelephonyMessageWriter 
     }
 
     override suspend fun insertInbound(message: InboundMessage): Long? = withContext(Dispatchers.IO) {
+        findInbound(message)?.let { return@withContext it }
         val values = ContentValues().apply {
             put(Telephony.Sms.ADDRESS, message.address)
             put(Telephony.Sms.BODY, message.body)
@@ -127,6 +128,33 @@ class PlatformTelephonyMessageWriter(context: Context) : TelephonyMessageWriter 
             put(Telephony.Sms.TYPE, Telephony.Sms.MESSAGE_TYPE_INBOX)
         }
         insertInto(Telephony.Sms.Inbox.CONTENT_URI, values)
+    }
+
+    /** Recovers a provider insert whose local provider-id link was lost on process death. */
+    private fun findInbound(message: InboundMessage): Long? {
+        val addressSelection = if (message.address.isEmpty()) {
+            "(${Telephony.Sms.ADDRESS} IS NULL OR ${Telephony.Sms.ADDRESS} = '')"
+        } else {
+            "${Telephony.Sms.ADDRESS} = ?"
+        }
+        val selection = "$addressSelection AND ${Telephony.Sms.DATE} = ? AND ${Telephony.Sms.BODY} = ?"
+        val args = buildList {
+            if (message.address.isNotEmpty()) add(message.address)
+            add(message.timestampMillis.toString())
+            add(message.body)
+        }.toTypedArray()
+        val cursor = runCatching {
+            resolver.query(
+                Telephony.Sms.Inbox.CONTENT_URI,
+                arrayOf(Telephony.Sms._ID),
+                selection,
+                args,
+                "${Telephony.Sms._ID} DESC LIMIT 1",
+            )
+        }.getOrNull() ?: return null
+        return cursor.use { rows ->
+            if (rows.moveToFirst()) rows.getLong(0) else null
+        }
     }
 
     override suspend fun insertSent(address: String, body: String, sentAt: Long): Long? =

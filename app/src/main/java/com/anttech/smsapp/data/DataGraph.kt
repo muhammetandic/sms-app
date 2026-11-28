@@ -28,6 +28,7 @@ class DataGraph private constructor(
         messageDao = database.messageDao(),
         draftDao = database.draftDao(),
         telephonyWriter = PlatformTelephonyMessageWriter(context),
+        database = database,
     )
 
     /**

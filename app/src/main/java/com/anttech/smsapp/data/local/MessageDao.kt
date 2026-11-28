@@ -48,6 +48,9 @@ interface MessageDao {
     @Query("SELECT * FROM messages WHERE id = :id")
     suspend fun getById(id: Long): MessageEntity?
 
+    @Query("SELECT id FROM messages WHERE dedupe_key = :dedupeKey LIMIT 1")
+    suspend fun idForDedupeKey(dedupeKey: String): Long?
+
     /**
      * Provider ids of a conversation's messages, for mirroring a read-state or
      * delete write-back to the provider. Only the ids are read: loading whole

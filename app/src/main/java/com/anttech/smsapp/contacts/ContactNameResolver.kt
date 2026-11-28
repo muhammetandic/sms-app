@@ -55,7 +55,7 @@ class ContactNameResolver(context: Context) {
         if (now - lastPreloadElapsed < PRELOAD_THROTTLE_MILLIS) return@withContext
         lastPreloadElapsed = now
 
-        runCatching {
+        val refreshedCache = runCatching {
             resolver.query(
                 ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
                 arrayOf(
@@ -68,18 +68,25 @@ class ContactNameResolver(context: Context) {
             )?.use { cursor ->
                 val numberIndex = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
                 val nameIndex = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
-                if (numberIndex < 0 || nameIndex < 0) return@use
+                if (numberIndex < 0 || nameIndex < 0) return@use null
 
-                synchronized(cache) {
+                buildMap<String, String?> {
                     while (cursor.moveToNext()) {
                         val number = cursor.getString(numberIndex)?.trim().orEmpty()
                         if (number.isNotEmpty()) {
-                            cache[ContactAddressNormalizer.normalize(number)] =
-                                cursor.getString(nameIndex)?.takeIf { it.isNotBlank() }
+                            put(
+                                ContactAddressNormalizer.normalize(number),
+                                cursor.getString(nameIndex)?.takeIf { it.isNotBlank() },
+                            )
                         }
                     }
                 }
             }
+        }.getOrNull() ?: return@withContext
+
+        synchronized(cache) {
+            cache.clear()
+            cache.putAll(refreshedCache)
         }
     }
 

@@ -79,11 +79,14 @@ class PlatformSmsTransport(
      * The user's pick is re-read on every send, so changing it in settings does
      * not need a freshly constructed transport.
      */
-    private fun effectiveSubscriptionId(): Int =
-        SmsSubscriptionSelector.effectiveSubscriptionId(
+    private fun effectiveSubscriptionId(): Int {
+        val activeIds = activeSmsSubscriptions(appContext).mapTo(mutableSetOf()) { it.subscriptionId }
+        return SmsSubscriptionSelector.effectiveSubscriptionId(
             preferred = settings.preferredSubscriptionId(),
             default = defaultSmsSubscriptionId(),
+            isActive = activeIds::contains,
         )
+    }
 
     private fun defaultSmsSubscriptionId(): Int =
         runCatching { SubscriptionManager.getDefaultSmsSubscriptionId() }

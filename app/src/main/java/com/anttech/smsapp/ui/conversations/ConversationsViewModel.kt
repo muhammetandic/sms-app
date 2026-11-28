@@ -132,11 +132,13 @@ class ConversationsViewModel(
 
     /** Deletes a conversation and every message it holds, permanently. */
     fun deleteConversation(conversationId: Long) {
+        if (!isSmsRoleHeld()) return
         viewModelScope.launch { repository.deleteConversation(conversationId) }
     }
 
     /** Deletes several conversations and everything they hold, permanently. */
     fun deleteConversations(ids: Set<Long>) {
+        if (!isSmsRoleHeld()) return
         viewModelScope.launch { repository.deleteConversations(ids) }
     }
 

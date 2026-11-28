@@ -11,15 +11,19 @@ import com.anttech.smsapp.data.local.MessageEntity
 import com.anttech.smsapp.data.local.MessageSearchHit
 import com.anttech.smsapp.data.local.MessageStatus
 import com.anttech.smsapp.data.local.ftsMatchExpression
+import com.anttech.smsapp.data.local.SmsDatabase
 import com.anttech.smsapp.data.telephony.ProviderMessageMapper
 import com.anttech.smsapp.data.telephony.ProviderRowRef
 import com.anttech.smsapp.data.telephony.TelephonyMessageWriter
 import com.anttech.smsapp.data.telephony.NoopTelephonyMessageWriter
 import com.anttech.smsapp.sms.receive.InboundMessage
 import com.anttech.smsapp.sms.receive.InboundMessageKey
+import androidx.room.withTransaction
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import java.util.UUID
+
+data class InboundRecord(val rowId: Long, val inserted: Boolean)
 
 /**
  * Local, device-only message store.
@@ -47,6 +51,7 @@ class MessageRepository(
     private val draftDao: DraftDao,
     /** Mirrors local mutations back to the platform provider. Test default is a no-op. */
     private val telephonyWriter: TelephonyMessageWriter = NoopTelephonyMessageWriter(),
+    private val database: SmsDatabase? = null,
 ) {
 
     /**
@@ -59,11 +64,13 @@ class MessageRepository(
         messageDao: MessageDao,
         draftDao: DraftDao,
         telephonyWriter: TelephonyMessageWriter = NoopTelephonyMessageWriter(),
+        database: SmsDatabase? = null,
     ) : this(
         ConversationRepository(conversationDao, messageDao, telephonyWriter),
         messageDao,
         draftDao,
         telephonyWriter,
+        database,
     )
 
     fun observeDraftConversations(): Flow<List<DraftConversationSummary>> =
@@ -104,24 +111,42 @@ class MessageRepository(
      * stored. Returns the row id, or null when the message was a duplicate.
      */
     suspend fun recordInbound(message: InboundMessage, partCount: Int): Long? {
+        val record = recordInboundForProcessing(message, partCount) ?: return null
+        return record.rowId.takeIf { record.inserted }
+    }
+
+    /** Returns an existing row too, so a retried durable receive can finish its side effects. */
+    suspend fun recordInboundForProcessing(message: InboundMessage, partCount: Int): InboundRecord? {
         val key = InboundMessageKey.of(message)
         val conversationId = conversations.findOrCreateConversation(message.address, message.timestampMillis)
-        val rowId = messageDao.insert(
-            MessageEntity(
-                conversationId = conversationId,
-                dedupeKey = key.hash,
-                body = message.body,
-                sentAt = message.timestampMillis,
-                direction = MessageDirection.INCOMING,
-                status = MessageStatus.DELIVERED,
-                partCount = partCount,
-            ),
-        )
-        if (rowId == -1L) return null
-
-        conversations.bumpUnread(conversationId)
-        return rowId
+        val insertedId = database?.withTransaction {
+            messageDao.insert(
+                inboundEntity(conversationId, key.hash, message, partCount),
+            ).also { rowId ->
+                if (rowId != -1L) conversations.bumpUnread(conversationId)
+            }
+        } ?: messageDao.insert(inboundEntity(conversationId, key.hash, message, partCount)).also { rowId ->
+            if (rowId != -1L) conversations.bumpUnread(conversationId)
+        }
+        val inserted = insertedId != -1L
+        val rowId = if (inserted) insertedId else messageDao.idForDedupeKey(key.hash)
+        return rowId?.let { InboundRecord(it, inserted) }
     }
+
+    private fun inboundEntity(
+        conversationId: Long,
+        dedupeKey: String,
+        message: InboundMessage,
+        partCount: Int,
+    ) = MessageEntity(
+        conversationId = conversationId,
+        dedupeKey = dedupeKey,
+        body = message.body,
+        sentAt = message.timestampMillis,
+        direction = MessageDirection.INCOMING,
+        status = MessageStatus.DELIVERED,
+        partCount = partCount,
+    )
 
     /**
      * Persists an outgoing message in the SENDING state, to be updated on callback.

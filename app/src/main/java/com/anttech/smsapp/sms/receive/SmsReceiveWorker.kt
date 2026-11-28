@@ -18,10 +18,11 @@ object SmsReceiveWorker {
         }
 
         val graph = DataGraph.get(context)
-        val rowId = graph.messageRepository.recordInbound(message, partCount = message.parts)
-        if (rowId == null) {
-            Log.d(LogTags.RECEIVE, "Skipped duplicate message from ${message.address}")
-            return
+        val record = graph.messageRepository.recordInboundForProcessing(message, partCount = message.parts)
+            ?: error("Inbound row missing after insert or dedupe lookup")
+        val rowId = record.rowId
+        if (!record.inserted) {
+            Log.d(LogTags.RECEIVE, "Resuming queued message from ${message.address}")
         }
 
         // Mirror before the spam and mute branches below: the system store keeps

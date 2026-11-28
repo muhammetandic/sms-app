@@ -68,6 +68,7 @@ fun FolderScreen(
     @StringRes emptyText: Int,
     @StringRes restoreLabel: Int,
     state: FolderUiState,
+    isReadOnly: Boolean = false,
     onOpenConversation: (ConversationRow) -> Unit,
     onRestore: (Long) -> Unit,
     onRestoreMany: (Set<Long>) -> Unit,
@@ -136,12 +137,14 @@ fun FolderScreen(
                                 tint = MaterialTheme.colorScheme.iconRestore,
                             )
                         }
-                        IconButton(onClick = { pendingDelete = selection.selectedIds }) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_action_delete),
-                                contentDescription = deleteLabel,
-                                tint = MaterialTheme.colorScheme.iconDelete,
-                            )
+                        if (!isReadOnly) {
+                            IconButton(onClick = { pendingDelete = selection.selectedIds }) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_action_delete),
+                                    contentDescription = deleteLabel,
+                                    tint = MaterialTheme.colorScheme.iconDelete,
+                                )
+                            }
                         }
                     }
                 },
@@ -194,7 +197,7 @@ fun FolderScreen(
             onConfirm = {
                 pendingDelete = null
                 selection.clear()
-                onDeleteConversations(ids)
+                if (!isReadOnly) onDeleteConversations(ids)
             },
             onDismiss = { pendingDelete = null },
         )

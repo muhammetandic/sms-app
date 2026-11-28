@@ -237,6 +237,7 @@ class ThreadViewModel(
      * message, which is what the repository's delete path already enforces.
      */
     fun deleteMessage(messageId: Long) {
+        if (!isSmsRoleHeld()) return
         viewModelScope.launch { repository.deleteMessage(messageId) }
     }
 
