@@ -13,6 +13,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * Orchestrates one outgoing message: validate, persist, split, hand to the
@@ -55,6 +57,9 @@ class SmsSendCoordinator(
     private val failureNotifier = OutgoingFailureNotifier(appContext)
 
     private val trackers = ConcurrentTrackers()
+    // A callback may arrive for every SMS part at once. Serialising restore and
+    // aggregation prevents two callbacks from replacing each other's rebuilt tracker.
+    private val resultMutex = Mutex()
 
     suspend fun send(recipient: String, body: String): SendOutcome {
         if (!isRoleHeld()) {
@@ -162,27 +167,25 @@ class SmsSendCoordinator(
 
     /** Called by [SmsSendResultReceiver] for one part's result. */
     fun onPartResult(token: Long, rowId: Long, partIndex: Int, code: Int) {
-        val tracker = trackers.trackerFor(token)
-        if (tracker != null) {
-            val outcome = tracker.onPartResult(partIndex, code)
-            if (outcome != null) persist(rowId, outcome)
-            return
-        }
-
-        // The process was recreated since this message was handed to the radio,
-        // so the in-memory tracker died with it. The row persists the part count
-        // so the tracker can be rebuilt and the remaining parts still aggregate;
-        // without it (a legacy row) the first report resolves the message.
         scope.launch {
-            val partCount = DataGraph.get(appContext).messageRepository
-                .messagePartCount(rowId)
-            if (partCount == null || partCount <= 0) {
-                resolveFromFirstReport(rowId, code)
-                return@launch
+            resultMutex.withLock {
+                var tracker = trackers.trackerFor(token)
+                if (tracker == null) {
+                    // The process was recreated, so the row's persisted part
+                    // count rebuilds the lost in-memory aggregator. Keep lookup,
+                    // registration and callback application under one lock: two
+                    // concurrent callbacks must share this same tracker.
+                    val partCount = DataGraph.get(appContext).messageRepository
+                        .messagePartCount(rowId)
+                    if (partCount == null || partCount <= 0) {
+                        resolveFromFirstReport(rowId, code)
+                        return@withLock
+                    }
+                    tracker = MultipartSendTracker(expectedParts = partCount)
+                    trackers.register(token, tracker)
+                }
+                tracker.onPartResult(partIndex, code)?.let { persist(rowId, it) }
             }
-            val rebuilt = MultipartSendTracker(expectedParts = partCount)
-            trackers.register(token, rebuilt)
-            rebuilt.onPartResult(partIndex, code)?.let { persist(rowId, it) }
         }
     }
 
