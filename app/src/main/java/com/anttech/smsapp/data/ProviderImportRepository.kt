@@ -138,12 +138,19 @@ class ProviderImportRepository(
             }
             return existing.id
         }
-        return conversationDao.insert(
+        // A live receive can create this conversation between the read above and
+        // this write, even though both stores are serialized by Room. ABORT would
+        // fail the whole history-sized transaction over one row; IGNORE lets the
+        // winner stand, and the follow-up read gets its id for this message.
+        val id = conversationDao.insertOrIgnore(
             ConversationEntity(
                 addressKey = key,
                 displayAddress = display,
                 lastMessageAt = sentAt,
             ),
         )
+        if (id != -1L) return id
+        return conversationDao.getByAddressKey(key)?.id
+            ?: throw IllegalStateException("Conversation disappeared after an ignored insert")
     }
 }

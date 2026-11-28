@@ -50,9 +50,9 @@ interface DraftDao {
     @Query("DELETE FROM drafts WHERE id = (SELECT id FROM drafts WHERE conversation_id = :conversationId ORDER BY id DESC LIMIT 1) AND body = ''")
     suspend fun deleteIfEmpty(conversationId: Long)
 
-    /** Inserts a fresh draft row before its text has been written. */
+    /** Inserts a fresh draft row and returns its id for later rewrites. */
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun save(draft: DraftEntity)
+    suspend fun save(draft: DraftEntity): Long
 
     @Query("SELECT * FROM drafts WHERE id = :draftId")
     suspend fun byId(draftId: Long): DraftEntity?

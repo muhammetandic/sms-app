@@ -125,9 +125,13 @@ class SyncPayloadTest {
         val encoded = gunzip(SyncPayload.encode("dev", 5L, listOf(row(dedupeKey = "good"))))
         val corrupted = encoded + "this is not json\n"
 
-        val records = SyncPayload.decode(gzip(corrupted)).messages
+        val decoded = SyncPayload.decode(gzip(corrupted))
 
-        assertEquals(listOf("good"), records.map { it.dedupeKey })
+        assertEquals(listOf("good"), decoded.messages.map { it.dedupeKey })
+        assertTrue(
+            "the caller must know the file is incomplete so it keeps the cursor",
+            decoded.hasMalformedRecords,
+        )
     }
 
     @Test

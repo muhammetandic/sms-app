@@ -7,6 +7,7 @@ plugins {
 android {
     namespace = "com.anttech.smsapp"
     compileSdk = 37
+    compileSdkMinor = 2
 
     defaultConfig {
         applicationId = "com.anttech.smsapp"

@@ -175,6 +175,12 @@ data class ComposeRequest(
      * surfaces the normal inline error rather than sending blind.
      */
     val autoSend: Boolean = false,
+    /**
+     * Distinguishes two deliveries of the same text. Without it, sharing an
+     * identical message twice would be treated as one request and the second
+     * tap would be dropped.
+     */
+    val requestToken: Long = 0L,
 )
 
 private tailrec fun android.content.Context.findActivity(): android.app.Activity? = when (this) {
@@ -241,14 +247,46 @@ private fun SmsNavHost(
     // Keying navigation straight on the request re-opens the composer every time
     // the conversations destination is re-entered, and a send pops back to
     // conversations: the composer would return holding the same recipient and
-    // body, and each further tap would send a duplicate. Adopting a request only
-    // while it differs from the last one served keeps a repeat delivery of the
-    // same intent idempotent, which is also what the old key-based effect did.
+    // body. Adopting a request only while it differs from the last one served
+    // keeps a single delivery from re-opening the composer on recomposition.
+    // MainActivity gives every new intent a distinct token, so sharing the same
+    // text twice still opens two composers instead of silently dropping one.
     var servedComposeRequest by remember { mutableStateOf<ComposeRequest?>(null) }
     var pendingComposeRequest by remember { mutableStateOf<ComposeRequest?>(null) }
     LaunchedEffect(composeRequest) {
         if (composeRequest != null && composeRequest != servedComposeRequest) {
             pendingComposeRequest = composeRequest
+        }
+    }
+
+    // An incoming intent must be handled wherever the user currently is. These
+    // effects live outside the NavHost so a notification tap or SENDTO received
+    // on a thread, in spam, or in the composer is not held back until the user
+    // happens to return to the inbox.
+    // Deep link from a notification tap. Navigation is keyed on both the id and
+    // the resolved address so a slow Room query cannot navigate twice, and so
+    // the thread never opens with a blank recipient.
+    LaunchedEffect(pendingDeepLinkId, initialRecipient) {
+        val conversationId = pendingDeepLinkId
+        val recipient = initialRecipient
+        if (conversationId != null && recipient != null) {
+            pendingDeepLinkId = null
+            initialRecipient = null
+            navController.navigate(Routes.thread(conversationId, recipient))
+        }
+    }
+
+    // SENDTO from another app takes precedence over a notification deep link:
+    // the caller asked for a composer, and honouring the tap instead would
+    // silently drop the recipient they supplied. The request is cleared as it is
+    // served, so returning here after a send does not re-open the composer.
+    LaunchedEffect(pendingComposeRequest) {
+        val request = pendingComposeRequest
+        if (request != null) {
+            servedComposeRequest = request
+            pendingComposeRequest = null
+            pendingDeepLinkId = null
+            navController.navigate(Routes.COMPOSE)
         }
     }
 
@@ -289,34 +327,6 @@ private fun SmsNavHost(
             )
 
             LaunchedEffect(Unit) { viewModel.resolveContactNames() }
-
-            // Deep link from a notification tap. Navigation is keyed on both the
-            // id and the resolved address so a slow Room query cannot navigate
-            // twice, and so the thread never opens with a blank recipient.
-            LaunchedEffect(pendingDeepLinkId, initialRecipient) {
-                val conversationId = pendingDeepLinkId
-                val recipient = initialRecipient
-                if (conversationId != null && recipient != null) {
-                    pendingDeepLinkId = null
-                    initialRecipient = null
-                    navController.navigate(Routes.thread(conversationId, recipient))
-                }
-            }
-
-            // SENDTO from another app takes precedence over a notification deep
-            // link: the caller asked for a composer, and honouring the tap
-            // instead would silently drop the recipient they supplied. The
-            // request is cleared as it is served, so returning here after a send
-            // does not re-open the composer.
-            LaunchedEffect(pendingComposeRequest) {
-                val request = pendingComposeRequest
-                if (request != null) {
-                    servedComposeRequest = request
-                    pendingComposeRequest = null
-                    pendingDeepLinkId = null
-                    navController.navigate(Routes.COMPOSE)
-                }
-            }
         }
 
         composable(Routes.COMPOSE) {
@@ -330,6 +340,10 @@ private fun SmsNavHost(
                     initialDraft = request?.body.orEmpty(),
                     autoSend = request?.autoSend == true,
                     isSmsRoleHeld = isSmsRoleHeld,
+                    initialDraftId = request?.draftId,
+                    persistDraft = { recipient, body, draftId ->
+                        repository.saveDraftForRecipient(recipient, body, draftId)
+                    },
                     send = { address, body ->
                         SendGraph.coordinator(context).send(address, body)
                     },
@@ -368,16 +382,12 @@ private fun SmsNavHost(
             ComposeRoute(
                 viewModel = viewModel,
                 onBack = {
-                    val composeState = viewModel.uiState.value
                     navigationScope.launch {
-                        // Save before removing the compose destination: a
-                        // ViewModel-scoped write would be cancelled as soon as
-                        // this screen is popped.
-                        repository.saveDraftForRecipient(
-                            composeState.recipient,
-                            composeState.draft,
-                            request?.draftId,
-                        )
+                        // Text is already saved on edit; this waits for the
+                        // latest write before the ViewModel is popped. The
+                        // ViewModel owns the draft id, so a row created by an
+                        // earlier keystroke is reused here.
+                        viewModel.flushDraft()
                         servedComposeRequest = null
                         // Pop one destination so the composer returns to
                         // whichever screen opened it — the thread, the drafts

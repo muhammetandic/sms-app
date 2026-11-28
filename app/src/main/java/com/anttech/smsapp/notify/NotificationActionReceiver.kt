@@ -10,6 +10,8 @@ import com.anttech.smsapp.data.DataGraph
 import com.anttech.smsapp.data.local.MessageDirection
 import com.anttech.smsapp.sms.receive.LogTags
 import com.anttech.smsapp.sms.send.SendGraph
+import com.anttech.smsapp.sms.send.SendOutcome
+import com.anttech.smsapp.sms.send.SendState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -33,10 +35,11 @@ import java.util.concurrent.atomic.AtomicInteger
  *
  * The reply action sends through [sendReply], injectable so tests can observe it
  * without needing a live radio; production falls back to the process-wide
- * coordinator.
+ * coordinator. The seam returns the outcome because a refused reply must not be
+ * shown as replied.
  */
 class NotificationActionReceiver(
-    private val sendReply: (suspend (recipient: String, body: String) -> Unit)? = null,
+    private val sendReply: (suspend (recipient: String, body: String) -> SendOutcome)? = null,
 ) : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -105,9 +108,17 @@ class NotificationActionReceiver(
                     cancel(context, conversationId)
                     return
                 }
-                sendReply?.invoke(recipient.trim(), reply)
+                val outcome = sendReply?.invoke(recipient.trim(), reply)
                     ?: runCatching { SendGraph.coordinator(context).send(recipient.trim(), reply) }
                         .onFailure { Log.e(LogTags.SEND, "Quick reply failed to send", it) }
+                        .getOrNull()
+                if (outcome?.state != SendState.SENT) {
+                    // A reply that never left must not mark the thread read or
+                    // replace the alert with a "replied" one. Leaving the original
+                    // notification in place keeps the reply action available.
+                    Log.w(LogTags.SEND, "Quick reply did not send; leaving the alert untouched")
+                    return
+                }
                 // A reply answers the alert, so the thread counts as read
                 // from here on.
                 conversationRepository.markConversationRead(conversationId)

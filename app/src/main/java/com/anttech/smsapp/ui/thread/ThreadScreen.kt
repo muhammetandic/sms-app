@@ -90,6 +90,14 @@ import com.anttech.smsapp.ui.theme.iconNeutral
 import com.anttech.smsapp.ui.theme.iconSend
 import kotlinx.coroutines.launch
 
+/** Null means Room has not answered yet; never seed the field from that. */
+internal fun shouldSeedDraft(persistedDraft: String?, seeded: Boolean, touched: Boolean): Boolean =
+    persistedDraft != null && !seeded && !touched
+
+/** Follow new rows only while the reader is still at the bottom of the thread. */
+internal fun shouldFollowNewMessages(previousRowsSize: Int, lastVisibleIndex: Int): Boolean =
+    lastVisibleIndex >= previousRowsSize - 2
+
 class ThreadTestTags {
     companion object {
         const val DRAFT_FIELD = "thread_draft_field"
@@ -140,8 +148,12 @@ fun ThreadRoute(
     val persistedDraft by viewModel.draft.collectAsStateWithLifecycle()
     var draftText by rememberSaveable { mutableStateOf("") }
     var draftSeeded by remember { mutableStateOf(false) }
+    var draftTouched by remember { mutableStateOf(false) }
     LaunchedEffect(persistedDraft) {
-        if (!draftSeeded) {
+        // The flow emits null before Room has spoken. Seeding on that first
+        // value would lock the field to an empty string and drop a stored draft
+        // that arrives a frame later. A keystroke also wins over a late echo.
+        if (shouldSeedDraft(persistedDraft, draftSeeded, draftTouched)) {
             draftText = persistedDraft.orEmpty()
             draftSeeded = true
         }
@@ -178,6 +190,7 @@ fun ThreadRoute(
         draft = draftText,
         onDraftChange = { text ->
             draftText = text
+            draftTouched = true
             viewModel.onDraftChanged(text)
         },
         onSubmit = { body ->
@@ -408,7 +421,8 @@ private fun MessageList(
     resolveContactName: (suspend (String) -> String?)? = null,
 ) {
     val listState = rememberLazyListState()
-    var hasInitialPosition by remember { mutableStateOf(false) }
+    var hasInitialPosition by remember(initialMessageId) { mutableStateOf(false) }
+    var previousRowsSize by remember(initialMessageId) { mutableStateOf(0) }
 
     val todayLabel = stringResource(R.string.date_today)
     val yesterdayLabel = stringResource(R.string.date_yesterday)
@@ -441,11 +455,12 @@ private fun MessageList(
         }
     }
 
-    // New messages arrive at the end. Scrolling to the latest one keeps the
-    // newest content visible without yanking the user if they scrolled up to
-    // read history. If an initialMessageId was requested (e.g. from search),
-    // scroll directly to that message instead. The separators are already
+    // If an initialMessageId was requested (e.g. from search), scroll directly
+    // to that message instead of the newest one. The separators are already
     // interleaved in [rows], so a message's index there is its list index.
+    // Afterwards, only follow new rows when the reader was still near the
+    // bottom; scrolling up to read history must not be yanked away by an
+    // incoming message.
     LaunchedEffect(messages.size, initialMessageId) {
         if (messages.isEmpty()) return@LaunchedEffect
         if (!hasInitialPosition) {
@@ -454,9 +469,15 @@ private fun MessageList(
             } ?: -1
             listState.scrollToItem(if (target >= 0) target else rows.lastIndex)
             hasInitialPosition = true
-        } else {
+            previousRowsSize = rows.lastIndex
+            return@LaunchedEffect
+        }
+        val lastVisibleIndex = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index
+            ?: listState.firstVisibleItemIndex
+        if (shouldFollowNewMessages(previousRowsSize, lastVisibleIndex)) {
             listState.animateScrollToItem(rows.lastIndex)
         }
+        previousRowsSize = rows.lastIndex
     }
 
     LazyColumn(

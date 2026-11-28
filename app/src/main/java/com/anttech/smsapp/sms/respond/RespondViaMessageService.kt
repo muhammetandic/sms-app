@@ -4,8 +4,10 @@ import android.app.Service
 import android.content.Intent
 import android.os.IBinder
 import android.util.Log
+import com.anttech.smsapp.notify.OutgoingFailureNotifier
 import com.anttech.smsapp.sms.receive.LogTags
 import com.anttech.smsapp.sms.send.SendGraph
+import com.anttech.smsapp.sms.send.SendState
 import com.anttech.smsapp.ui.compose.ComposeIntentParser
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.cancel
@@ -63,9 +65,19 @@ class RespondViaMessageService : Service() {
             // dropped everyone else.
             try {
                 val coordinator = SendGraph.coordinator(applicationContext)
+                val failureNotifier = OutgoingFailureNotifier(applicationContext)
                 recipients.forEach { recipient ->
-                    runCatching { coordinator.send(recipient, body) }
-                        .onFailure { Log.e(LogTags.SEND, "Reply to $recipient from RESPOND_VIA_MESSAGE failed", it) }
+                    val outcome = runCatching { coordinator.send(recipient, body) }
+                        .onFailure {
+                            Log.e(LogTags.SEND, "Reply to $recipient from RESPOND_VIA_MESSAGE failed", it)
+                        }
+                        .getOrNull()
+                    // Nobody is watching a contact card or call screen for an
+                    // inline failure, so a refused reply needs the same alert a
+                    // late radio failure gets.
+                    if (outcome == null || outcome.state == SendState.FAILED) {
+                        failureNotifier.notify(recipient = recipient, conversationId = null)
+                    }
                 }
             } finally {
                 stopSelf(startId)

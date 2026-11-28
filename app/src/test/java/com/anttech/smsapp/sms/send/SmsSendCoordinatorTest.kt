@@ -12,6 +12,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -63,8 +65,9 @@ class SmsSendCoordinatorTest {
 
         assertEquals(
             SendOutcome(SendState.FAILED, 0, 0, ResultCode.NO_DEFAULT_SMS_APP),
-            outcome,
+            outcome.copy(rowId = null),
         )
+        assertNull("a rejected send must not report a row to replace", outcome.rowId)
         assertTrue(
             "no conversation was created for a send the radio would refuse",
             conversations.observeConversations().first().isEmpty(),
@@ -80,7 +83,8 @@ class SmsSendCoordinatorTest {
 
         val outcome = coordinator.send("+15551234567", "permission denied")
 
-        assertEquals(SendOutcome(SendState.FAILED, 0, 0, ResultCode.GENERIC_FAILURE), outcome)
+        assertEquals(SendOutcome(SendState.FAILED, 0, 0, ResultCode.GENERIC_FAILURE), outcome.copy(rowId = null))
+        assertNull(outcome.rowId)
         assertTrue(conversations.observeConversations().first().isEmpty())
         assertTrue(transport.sentParts.isEmpty())
         assertTrue(writer.insertedSent.isEmpty())
@@ -105,7 +109,8 @@ class SmsSendCoordinatorTest {
 
         val outcome = coordinator.send("+15551234567", "a long body")
 
-        assertEquals(SendOutcome(SendState.SENT, 0, 3, ResultCode.SENT), outcome)
+        assertEquals(SendOutcome(SendState.SENT, 0, 3, ResultCode.SENT), outcome.copy(rowId = null))
+        assertNotNull("a send that reached the radio has a row to replace on retry", outcome.rowId)
         assertEquals(listOf("a long body", "a long body", "a long body"), transport.sentParts)
 
         // The platform does not write sent rows for the default app, so this

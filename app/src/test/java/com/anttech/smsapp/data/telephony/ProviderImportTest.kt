@@ -3,6 +3,8 @@ package com.anttech.smsapp.data.telephony
 import androidx.test.core.app.ApplicationProvider
 import com.anttech.smsapp.data.MessageRepository
 import com.anttech.smsapp.data.ProviderImportRepository
+import com.anttech.smsapp.data.local.ConversationDao
+import com.anttech.smsapp.data.local.ConversationEntity
 import com.anttech.smsapp.data.local.MessageDirection
 import com.anttech.smsapp.data.local.MessageStatus
 import com.anttech.smsapp.data.local.SmsDatabase
@@ -146,6 +148,32 @@ class ProviderImportTest {
 
         assertEquals(2, conversations.observeConversations().first().size)
     }
+
+    @Test
+    fun `a conversation created after the lookup does not abort the import`() =
+        runTest(mainDispatcherRule.testDispatcher) {
+            val real = database.conversationDao()
+            var hideNextLookup = true
+            val racingDao = object : ConversationDao by real {
+                override suspend fun getByAddressKey(addressKey: String): ConversationEntity? =
+                    if (hideNextLookup) {
+                        hideNextLookup = false
+                        null
+                    } else {
+                        real.getByAddressKey(addressKey)
+                    }
+            }
+            // The row exists before the import starts; the first lookup pretends
+            // it does not, which is the race an ABORT insert used to turn into a
+            // failed transaction and a lost batch.
+            conversations.findOrCreateConversation(listOf("+15551234567"), 1_000L)
+            val racingImport = ProviderImportRepository(racingDao, database.messageDao(), database)
+
+            val inserted = racingImport.importFromProvider(listOf(providerMessage(1L)))
+
+            assertEquals(1, inserted)
+            assertEquals(1, repository.observeMessages(conversations.conversationIdFor("+15551234567")!!).first().size)
+        }
 
     @Test
     fun `an incoming row is stored as delivered`() = runTest(mainDispatcherRule.testDispatcher) {

@@ -6,6 +6,7 @@ import com.anttech.smsapp.data.MessageRepository
 import com.anttech.smsapp.data.local.SmsDatabase
 import com.anttech.smsapp.testing.RecordingTelephonyMessageWriter
 import com.anttech.smsapp.testing.inlineInMemoryDatabase
+import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.first
@@ -79,6 +80,20 @@ class SmsReceiveWorkerTest {
         awaitReceive(listOf(message))
 
         assertEquals(1, writer.insertedInbound.size)
+    }
+
+    @Test
+    fun `a corrupt queue file is dropped instead of blocking later batches`() {
+        val directory = File(context.filesDir, "sms-incoming").apply { mkdirs() }
+        val file = File(directory, "corrupt.sms").apply {
+            // A count of three with only one address byte: no amount of retrying
+            // will turn this into a valid batch.
+            writeBytes(byteArrayOf(0, 0, 0, 3, 1))
+        }
+        val result = kotlinx.coroutines.runBlocking { SmsReceiveWork.processFile(context, file.name) }
+
+        assertTrue(result is androidx.work.ListenableWorker.Result.Failure)
+        assertTrue("the poisoned file must not stay in the queue", !file.exists())
     }
 
     /** Runs one receive batch synchronously. */

@@ -250,28 +250,32 @@ class MessageRepository(
         }
     }
 
-    /** Creates or reuses a conversation so the standalone composer can keep a draft. */
+    /**
+     * Creates or reuses a standalone draft and returns the draft row's id, or
+     * null when there is no text to keep. The caller feeds that id back on the
+     * next edit so one composer session rewrites one row.
+     */
     suspend fun saveDraftForRecipient(recipient: String, body: String, draftId: Long? = null): Long? {
         val members = AddressNormalizer.membersOf(recipient)
         if (members.isEmpty()) return null
         if (draftId != null) {
-            if (body.isBlank()) draftDao.deleteById(draftId)
-            else draftDao.updateBodyById(draftId, body)
-            return draftId
+            if (body.isBlank()) {
+                draftDao.deleteById(draftId)
+                return null
+            }
+            // A row can disappear between a drafts-screen tap and a save, so a
+            // stale id must create a fresh draft rather than silently lose text.
+            if (draftDao.updateBodyById(draftId, body) > 0) return draftId
         }
         if (body.isBlank()) {
-            conversations.conversationIdForMembers(members)?.let {
-                saveDraft(it, "")
-                return it
-            }
+            conversations.conversationIdForMembers(members)?.let { saveDraft(it, "") }
             return null
         }
         val conversationId = conversations.findOrCreateConversation(members, System.currentTimeMillis())
         // A standalone compose session owns its own draft row: a contact may
         // have several independent unsent messages, which the drafts screen
         // lists separately. Editing one of them passes its id above instead.
-        draftDao.save(DraftEntity(conversationId = conversationId, body = body))
-        return conversationId
+        return draftDao.save(DraftEntity(conversationId = conversationId, body = body))
     }
 
     suspend fun deleteDraft(draftId: Long) {

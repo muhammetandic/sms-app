@@ -6,10 +6,12 @@ data class DriveFile(
     val name: String,
     /**
      * The file's revision. Drive hands this out as an opaque string that only
-     * ever grows, so it is a cursor: remembering the version a device last
-     * merged is how the next sync knows whether that file changed at all.
+     * ever changes when the file does, so it is a cursor: remembering the
+     * version a device last merged is how the next sync knows whether that file
+     * changed at all. Parsing it as a number collapsed distinct revisions onto
+     * one value and made a changed file look unchanged.
      */
-    val version: Long,
+    val version: String,
     val size: Long,
 )
 

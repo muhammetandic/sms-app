@@ -1,11 +1,11 @@
 package com.anttech.smsapp.data
 
-import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.anttech.smsapp.data.local.MessageDirection
 import com.anttech.smsapp.data.local.MessageStatus
 import com.anttech.smsapp.data.local.SmsDatabase
 import com.anttech.smsapp.sms.receive.InboundMessage
+import com.anttech.smsapp.testing.inlineInMemoryDatabase
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -33,10 +33,10 @@ class MessageRepositoryTest {
 
     @Before
     fun setUp() {
-        database = Room.inMemoryDatabaseBuilder(
+        database = inlineInMemoryDatabase(
             ApplicationProvider.getApplicationContext(),
             SmsDatabase::class.java,
-        ).build()
+        )
         repository = MessageRepository(
             database.conversationDao(),
             database.messageDao(),
@@ -89,6 +89,40 @@ class MessageRepositoryTest {
         assertEquals(2, drafts.size)
         assertEquals(setOf("first draft", "second draft"), drafts.map { it.body }.toSet())
         assertNotEquals(drafts[0].draftId, drafts[1].draftId)
+    }
+
+    @Test
+    fun `a standalone draft id points at the draft row, not its conversation`() = runTest {
+        // Give another conversation the first id so a wrong answer cannot hide
+        // behind identical auto-increment values.
+        repository.recordInbound(inbound(address = "+15550000000"), partCount = 1)
+        val draftId = repository.saveDraftForRecipient("+15551234567", "first")!!
+        val conversationId = requireNotNull(conversations.conversationIdFor("+15551234567"))
+        assertNotEquals(conversationId, draftId)
+
+        val returnedId = repository.saveDraftForRecipient("+15551234567", "second", draftId)
+
+        assertEquals(draftId, returnedId)
+        assertEquals(draftId, repository.observeDraftConversations().first().single().draftId)
+        assertEquals("second", database.draftDao().byId(draftId)?.body)
+    }
+
+    @Test
+    fun `clearing a standalone draft forgets its row id`() = runTest {
+        val draftId = repository.saveDraftForRecipient("+15551234567", "first")!!
+
+        val returnedId = repository.saveDraftForRecipient("+15551234567", "", draftId)
+
+        assertNull(returnedId)
+        assertNull(database.draftDao().byId(draftId))
+    }
+
+    @Test
+    fun `a stale draft id creates a fresh row instead of losing text`() = runTest {
+        val newId = repository.saveDraftForRecipient("+15551234567", "recovered", 9_999L)
+
+        assertNotNull(newId)
+        assertEquals("recovered", database.draftDao().byId(newId!!)?.body)
     }
 
     @Test
@@ -259,6 +293,30 @@ class MessageRepositoryTest {
         val message = database.messageDao().getById(id)
         assertEquals(MessageStatus.SENT, message?.status)
         assertEquals(42L, message?.providerId)
+    }
+
+    @Test
+    fun `status-only update keeps the provider link`() = runTest {
+        val id = repository.recordOutgoing("+15551234567", "hi", 1L)
+        repository.updateOutgoingStatus(id, MessageStatus.SENT, providerId = 42L)
+
+        // The per-part result arrives after mirrorSentToProvider; it must not
+        // drop the id that makes the row writable back to the platform.
+        repository.updateOutgoingStatus(id, MessageStatus.SENT)
+
+        assertEquals(42L, database.messageDao().getById(id)?.providerId)
+    }
+
+    @Test
+    fun `a late delivery report cannot revive a failed send`() = runTest {
+        val id = repository.recordOutgoing("+15551234567", "hi", 1L)
+        repository.updateOutgoingStatus(id, MessageStatus.FAILED)
+
+        repository.updateOutgoingDelivery(id, 2L)
+
+        val message = database.messageDao().getById(id)
+        assertEquals(MessageStatus.FAILED, message?.status)
+        assertNull(message?.deliveredAt)
     }
 
     @Test

@@ -39,6 +39,12 @@ data class SyncConversation(
 data class SyncContents(
     val messages: List<MessageExportRow> = emptyList(),
     val conversations: List<SyncConversation> = emptyList(),
+    /**
+     * True when at least one record line could not be parsed. Valid records are
+     * merged anyway, but the reader must not record the file's revision: a peer
+     * that repairs the file at the same revision would never be read again.
+     */
+    val hasMalformedRecords: Boolean = false,
 )
 
 /**
@@ -129,7 +135,9 @@ object SyncPayload {
      *
      * A blank line is skipped and an unreadable record is dropped rather than
      * failing the whole file: the merge is idempotent, so one lost record is
-     * simply offered again by the next sync from the same device.
+     * simply offered again by the next sync from the same device. The caller is
+     * told that the file was not clean, so it does not record the revision and
+     * keeps re-reading the file until a repaired copy arrives.
      *
      * A line carrying a conversation key is a filing record, anything else is a
      * message record. An older build reading a file this version wrote sees the
@@ -166,15 +174,26 @@ object SyncPayload {
 
         val messages = mutableListOf<MessageExportRow>()
         val conversations = mutableListOf<SyncConversation>()
+        var malformed = false
         for (line in lines.drop(1)) {
-            val json = runCatching { JSONObject(line) }.getOrNull() ?: continue
+            val json = runCatching { JSONObject(line) }.getOrNull()
+            if (json == null) {
+                malformed = true
+                continue
+            }
             if (json.has(KEY_CONVERSATION)) {
-                parseConversation(json)?.let(conversations::add)
+                val parsed = parseConversation(json)
+                if (parsed != null) conversations += parsed else malformed = true
             } else {
-                parseRecord(json)?.let(messages::add)
+                val parsed = parseRecord(json)
+                if (parsed != null) messages += parsed else malformed = true
             }
         }
-        return SyncContents(messages = messages, conversations = conversations)
+        return SyncContents(
+            messages = messages,
+            conversations = conversations,
+            hasMalformedRecords = malformed,
+        )
     }
 
     private fun headerJson(deviceId: String, exportedAt: Long): String =

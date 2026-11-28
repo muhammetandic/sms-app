@@ -60,6 +60,29 @@ class HttpDriveClientTest {
      * request reached the user as "sign in again".
      */
     @Test
+    fun `file listing follows drive pagination`() {
+        val first = fileListUrl(null)
+        val second = fileListUrl("next page/1")
+
+        assertTrue(first.contains("pageSize=1000"))
+        assertTrue("the token is query text and must be escaped", second.contains("pageToken=next+page%2F1"))
+        assertTrue(second.contains("nextPageToken"))
+    }
+
+    @Test
+    fun `a listed file keeps drive's opaque revision and the next token`() {
+        val page = """{"files":[{"id":"f1","name":"messages-a.jsonl.gz","version":"MTIz","size":"12"}],"nextPageToken":"page-2"}"""
+            .toByteArray(Charsets.UTF_8)
+
+        val (files, token) = parseFilePage(page)
+
+        assertEquals(1, files.size)
+        assertEquals("MTIz", files.single().version)
+        assertEquals(12L, files.single().size)
+        assertEquals("page-2", token)
+    }
+
+    @Test
     fun `scope refusals are recognised`() {
         assertTrue("""{"reason":"insufficientPermissions"}""".isScopeRefusal())
         assertTrue(

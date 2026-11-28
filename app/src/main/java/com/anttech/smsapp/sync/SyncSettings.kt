@@ -97,17 +97,30 @@ class SyncSettings(context: Context) {
      * downloaded again.
      */
     @Synchronized
-    fun mergedVersions(): Map<String, Long> {
+    fun mergedVersions(): Map<String, String> {
         val raw = preferences.getString(KEY_MERGED_VERSIONS, null) ?: return emptyMap()
         val json = runCatching { JSONObject(raw) }.getOrNull() ?: return emptyMap()
         return buildMap {
-            for (name in json.keys()) put(name, json.optLong(name))
+            for (name in json.keys()) {
+                // Older builds wrote revisions as JSON numbers. Keep reading
+                // those cursors as text so an upgrade does not re-download and
+                // re-merge every peer file once.
+                val stored = json.opt(name)
+                val version = if (stored is String) {
+                    stored.takeIf { it.isNotEmpty() }
+                } else if (stored is Number) {
+                    stored.toString()
+                } else {
+                    null
+                }
+                if (version != null) put(name, version)
+            }
         }
     }
 
     /** Records that the named remote file has been read up to [version]. */
     @Synchronized
-    fun recordMergedVersion(fileName: String, version: Long) {
+    fun recordMergedVersion(fileName: String, version: String) {
         val json = JSONObject()
         for ((name, value) in mergedVersions() + (fileName to version)) {
             json.put(name, value)

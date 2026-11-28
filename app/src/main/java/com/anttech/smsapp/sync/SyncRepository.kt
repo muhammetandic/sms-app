@@ -34,6 +34,26 @@ sealed interface SyncOutcome {
 }
 
 /**
+ * What a committed merge needs to remember.
+ *
+ * These markers live in SharedPreferences, a different store from the Room
+ * transaction that applied them. Returning them instead of writing them from
+ * inside [SyncRepository.merge] keeps a rollback from leaving a cursor or a
+ * one-shot filing flag for data that never landed.
+ */
+private data class MergeResult(
+    val inserted: Int,
+    val appliedFolders: Map<String, String>,
+    val restoredDrafts: Set<String>,
+    /**
+     * False when the file held an unreadable record. The valid records still
+     * land, but the revision is not recorded: the next sync has to read the
+     * file again in case the peer repaired it.
+     */
+    val cursorSafe: Boolean = true,
+)
+
+/**
  * Backs the local store up into the user's hidden Drive app-data folder, and
  * merges in whatever the user's other phones put there.
  *
@@ -132,10 +152,18 @@ class SyncRepository(
             if (!file.name.startsWith(FILE_PREFIX)) continue
             if (knownVersions[file.name] == file.version) continue
 
-            val inserted = mergeFrom(file)
-            if (inserted != null) {
-                settings.recordMergedVersion(file.name, file.version)
-                merged += inserted
+            val result = mergeFrom(file)
+            if (result != null) {
+                // The Room transaction has committed. Preferences are a separate
+                // store, so their writes come after the commit; a rolled-back
+                // merge must not leave a cursor that skips the file forever or
+                // a filing flag that suppresses a later, successful restore.
+                result.appliedFolders.forEach { (key, folder) ->
+                    settings.recordAppliedFolder(key, folder)
+                }
+                result.restoredDrafts.forEach(settings::recordDraftsRestored)
+                if (result.cursorSafe) settings.recordMergedVersion(file.name, file.version)
+                merged += result.inserted
             }
         }
 
@@ -161,7 +189,7 @@ class SyncRepository(
      * the next sync rather than being written off for good - a corrupt upload
      * today should not silently cost those messages forever.
      */
-    private suspend fun mergeFrom(file: DriveFile): Int? {
+    private suspend fun mergeFrom(file: DriveFile): MergeResult? {
         val contents = try {
             SyncPayload.decode(drive.download(file.id))
         } catch (cancelled: CancellationException) {
@@ -169,7 +197,7 @@ class SyncRepository(
         } catch (unreadable: Exception) {
             return null
         }
-        return merge(contents)
+        return merge(contents).copy(cursorSafe = !contents.hasMalformedRecords)
     }
 
     /**
@@ -198,9 +226,11 @@ class SyncRepository(
             .filter { it.isSpam || it.isArchived || it.drafts.isNotEmpty() }
     }
 
-    /** Inserts every message that is not already stored, returning how many landed. */
-    private suspend fun merge(contents: SyncContents): Int = database.withTransaction {
+    /** Inserts every message that is not already stored, returning what committed. */
+    private suspend fun merge(contents: SyncContents): MergeResult = database.withTransaction {
         var inserted = 0
+        val appliedFolders = mutableMapOf<String, String>()
+        val restoredDrafts = mutableSetOf<String>()
         // The conversation timestamp is raised once per conversation at the end
         // rather than once per message, so a 5,000-message history is one write
         // per thread instead of 5,000.
@@ -238,9 +268,10 @@ class SyncRepository(
         }
 
         // After the messages, so a filing finds the conversation they created
-        // rather than racing it.
-        applyFiling(contents.conversations)
-        inserted
+        // rather than racing it. The markers are collected here and published
+        // by exchange() once this transaction commits.
+        applyFiling(contents.conversations, appliedFolders, restoredDrafts)
+        MergeResult(inserted, appliedFolders, restoredDrafts)
     }
 
     /**
@@ -252,9 +283,15 @@ class SyncRepository(
      * folder is filled in only if the thread is still in the inbox, and drafts
      * only if no draft exists here. Both are one-shot per conversation per
      * folder, recorded in [SyncSettings] so a later peer upload cannot undo a
-     * move the user made after the restore.
+     * move the user made after the restore. The records are returned to the
+     * caller rather than written here, because here runs inside a Room
+     * transaction and the preferences are outside it.
      */
-    private suspend fun applyFiling(states: List<SyncConversation>) {
+    private suspend fun applyFiling(
+        states: List<SyncConversation>,
+        appliedFolders: MutableMap<String, String>,
+        restoredDrafts: MutableSet<String>,
+    ) {
         for (state in states) {
             val filesSomething = state.isSpam || state.isArchived || state.drafts.isNotEmpty()
             if (!filesSomething) continue
@@ -262,8 +299,12 @@ class SyncRepository(
             val conversation = conversationDao.getByAddressKey(state.addressKey)
                 ?: conversationFromFiling(state)
 
-            if (state.isSpam || state.isArchived) applyFolder(conversation, state)
-            if (state.drafts.isNotEmpty()) restoreDrafts(conversation.id, state)
+            if (state.isSpam || state.isArchived) {
+                applyFolder(conversation, state)?.let { appliedFolders[state.addressKey] = it }
+            }
+            if (state.drafts.isNotEmpty() && restoreDrafts(conversation.id, state)) {
+                restoredDrafts += state.addressKey
+            }
         }
     }
 
@@ -289,21 +330,24 @@ class SyncRepository(
      * phone has not filed it at all.
      *
      * A thread already in spam or the archive keeps that place: the user put it
-     * there, and a restore is not a reason to disagree. The recorded folder
-     * stops the same one being applied again after the user moves the thread
-     * back to the inbox.
+     * there, and a restore is not a reason to disagree. The peer's folder is
+     * still reported as applied, though, so moving the thread back to the inbox
+     * later does not let this same filing re-apply. Only a genuinely new peer
+     * filing (a different folder) gets a turn.
      */
-    private suspend fun applyFolder(conversation: ConversationEntity, state: SyncConversation) {
-        if (conversation.isSpam || conversation.isArchived) return
-
+    private suspend fun applyFolder(
+        conversation: ConversationEntity,
+        state: SyncConversation,
+    ): String? {
         // Spam wins over archive, matching the folder queries, so a peer that
         // somehow carries both is applied as spam and recorded as such.
         val folder = if (state.isSpam) FOLDER_SPAM else FOLDER_ARCHIVE
-        if (settings.appliedFolder(state.addressKey) == folder) return
+        if (settings.appliedFolder(state.addressKey) == folder) return null
+        if (conversation.isSpam || conversation.isArchived) return folder
 
         if (state.isSpam) conversationDao.setSpam(conversation.id, isSpam = true)
         if (state.isArchived) conversationDao.setArchived(listOf(conversation.id), isArchived = true)
-        settings.recordAppliedFolder(state.addressKey, folder)
+        return folder
     }
 
     /**
@@ -312,16 +356,18 @@ class SyncRepository(
      *
      * Text the user has started here is never replaced: a draft is their own
      * unfinished writing, and a restore that overwrote it would lose work no
-     * copy of the backup can give back.
+     * copy of the backup can give back. That local draft still counts as this
+     * filing having been seen, so deleting it later does not summon the peer's
+     * older text back on the next sync.
      */
-    private suspend fun restoreDrafts(conversationId: Long, state: SyncConversation) {
-        if (!draftDao.get(conversationId).isNullOrBlank()) return
-        if (settings.draftsRestored(state.addressKey)) return
+    private suspend fun restoreDrafts(conversationId: Long, state: SyncConversation): Boolean {
+        if (settings.draftsRestored(state.addressKey)) return false
+        if (!draftDao.get(conversationId).isNullOrBlank()) return true
 
         for (body in state.drafts) {
             draftDao.save(DraftEntity(conversationId = conversationId, body = body))
         }
-        settings.recordDraftsRestored(state.addressKey)
+        return true
     }
 
     /**

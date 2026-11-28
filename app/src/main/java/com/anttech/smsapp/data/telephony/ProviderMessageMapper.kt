@@ -37,15 +37,18 @@ object ProviderMessageMapper {
     )
 
     /**
-     * Null when the row cannot be shown: a provider message with no address and
+     * Null when the row must not be shown: a provider message with no address and
      * no body is corrupt, and importing it would put an empty bubble in a
-     * conversation.
+     * conversation; a provider draft is unwritten text, not a sent message.
      */
     fun map(message: ProviderMessage): Mapped? {
         if (message.address.isBlank() && message.body.isBlank()) return null
         // Some carriers store the recipient in a PDU-only field and leave the
         // address null. Without one there is no conversation to file it under.
         if (message.address.isBlank()) return null
+        // A provider draft is unfinished writing, not a message that was sent.
+        // Importing it as an outgoing bubble would put words in the user's mouth.
+        if (message.type == SmsProviderTypes.MESSAGE_TYPE_DRAFT) return null
 
         val outgoing = SmsProviderTypes.isOutgoing(message.type)
         return Mapped(

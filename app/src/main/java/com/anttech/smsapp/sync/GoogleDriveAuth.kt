@@ -10,6 +10,7 @@ import com.google.android.gms.common.api.ApiException
 import com.google.android.gms.common.api.CommonStatusCodes
 import com.google.android.gms.common.api.Scope
 import com.google.android.gms.tasks.Task
+import kotlinx.coroutines.CancellationException
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -78,6 +79,10 @@ object GoogleDriveAuth {
         } catch (api: ApiException) {
             if (api.isResolutionRequired()) TokenResult.NeedsSignIn
             else TokenResult.Unavailable(api.message)
+        } catch (cancelled: CancellationException) {
+            // A cancelled worker must stay cancelled. Turning it into a token
+            // failure would let a caller treat shutdown as "sign in again".
+            throw cancelled
         } catch (error: Exception) {
             TokenResult.Unavailable(error.message)
         }
@@ -102,6 +107,8 @@ object GoogleDriveAuth {
             }
         } catch (api: ApiException) {
             SetUpResult.Failed(api.message)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (error: Exception) {
             SetUpResult.Failed(error.message)
         }

@@ -89,9 +89,16 @@ interface MessageDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertAll(messages: List<MessageEntity>): List<Long>
 
+    /**
+     * A null [providerId] means "leave the existing link alone", not "clear it".
+     * The send path mirrors the provider row first and only then receives the
+     * per-part result that calls this; assigning null there would wipe the link
+     * that turns on delete, read-state and failure write-back. Callers that do
+     * have an id still set it in the same write as the status.
+     */
     @Query(
         """
-        UPDATE messages SET status = :status, provider_id = :providerId
+        UPDATE messages SET status = :status, provider_id = COALESCE(:providerId, provider_id)
          WHERE id = :id
         """,
     )
@@ -136,7 +143,15 @@ interface MessageDao {
      * time the current time is honest: a status written earlier would look as
      * if the delivery was predicted.
      */
-    @Query("UPDATE messages SET status = 'DELIVERED', delivered_at = :deliveredAt WHERE id = :id")
+    // A delivery report cannot revive a send the radio turned down. This matters
+    // once the in-memory tracker is discarded: the process-death path has no
+    // part results left to protect the FAILED status from a late report.
+    @Query(
+        """
+        UPDATE messages SET status = 'DELIVERED', delivered_at = :deliveredAt
+         WHERE id = :id AND status != 'FAILED'
+        """,
+    )
     suspend fun updateDelivery(id: Long, deliveredAt: Long)
 
     /** Stores the platform code behind a failure alongside the FAILED status. */

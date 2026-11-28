@@ -100,6 +100,12 @@ data class SendOutcome(
     val failedParts: Int,
     val totalParts: Int,
     val code: ResultCode,
+    /**
+     * Local row this send recorded, or null when it failed before persistence.
+     * Callers that replace an existing row use this to know whether a replacement
+     * actually exists; without it a retry could delete the only copy of the text.
+     */
+    val rowId: Long? = null,
 ) {
     val isSuccess: Boolean
         get() = state == SendState.SENT

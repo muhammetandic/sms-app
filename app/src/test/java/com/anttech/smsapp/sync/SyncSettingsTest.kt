@@ -153,23 +153,40 @@ class SyncSettingsTest {
     fun `merge cursors round trip per file`() {
         val settings = settings()
 
-        settings.recordMergedVersion("messages-a.jsonl.gz", 12L)
-        settings.recordMergedVersion("messages-b.jsonl.gz", 34L)
+        settings.recordMergedVersion("messages-a.jsonl.gz", "12")
+        settings.recordMergedVersion("messages-b.jsonl.gz", "34")
 
         assertEquals(
-            mapOf("messages-a.jsonl.gz" to 12L, "messages-b.jsonl.gz" to 34L),
+            mapOf("messages-a.jsonl.gz" to "12", "messages-b.jsonl.gz" to "34"),
             settings.mergedVersions(),
         )
     }
 
     @Test
+    fun `an opaque drive revision survives the cursor round trip`() {
+        val revision = "MTIzNDU2Nzg5MDEyMzQ1Njc4OTA"
+
+        settings().recordMergedVersion("messages-a.jsonl.gz", revision)
+
+        assertEquals(mapOf("messages-a.jsonl.gz" to revision), settings().mergedVersions())
+    }
+
+    @Test
+    fun `numeric cursors written by older builds still read`() {
+        context.getSharedPreferences("drive_sync", Context.MODE_PRIVATE)
+            .edit().putString("merged_versions", """{"messages-a.jsonl.gz":12}""").commit()
+
+        assertEquals(mapOf("messages-a.jsonl.gz" to "12"), settings().mergedVersions())
+    }
+
+    @Test
     fun `re-recording a file replaces its cursor`() {
         val settings = settings()
-        settings.recordMergedVersion("messages-a.jsonl.gz", 12L)
+        settings.recordMergedVersion("messages-a.jsonl.gz", "12")
 
-        settings.recordMergedVersion("messages-a.jsonl.gz", 99L)
+        settings.recordMergedVersion("messages-a.jsonl.gz", "99")
 
-        assertEquals(mapOf("messages-a.jsonl.gz" to 99L), settings.mergedVersions())
+        assertEquals(mapOf("messages-a.jsonl.gz" to "99"), settings.mergedVersions())
     }
 
     @Test

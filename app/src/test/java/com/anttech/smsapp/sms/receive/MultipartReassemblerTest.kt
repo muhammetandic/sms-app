@@ -41,6 +41,24 @@ class MultipartReassemblerTest {
     }
 
     @Test
+    fun `parts from different senders are rejected instead of joined`() {
+        val result = MultipartReassembler.reassemble(
+            listOf(part("+15550000001", "first"), part("+15550000002", "second")),
+        )
+
+        assertNull(result)
+    }
+
+    @Test
+    fun `the same address with different spacing still reassembles`() {
+        val result = MultipartReassembler.reassemble(
+            listOf(part(" +1555 ", "first"), part("+1555", "second")),
+        )
+
+        assertEquals("firstsecond", result?.body)
+    }
+
+    @Test
     fun `empty part list is rejected`() {
         assertNull(MultipartReassembler.reassemble(emptyList()))
     }

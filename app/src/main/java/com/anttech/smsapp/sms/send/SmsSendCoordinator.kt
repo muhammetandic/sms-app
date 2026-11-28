@@ -100,12 +100,12 @@ class SmsSendCoordinator(
         } catch (throwable: Throwable) {
             android.util.Log.e(LogTags.SEND, "Failed to divide message", throwable)
             repository.updateOutgoingStatus(rowId, MessageStatus.FAILED)
-            return SendOutcome(SendState.FAILED, 0, 0, ResultCode.GENERIC_FAILURE)
+            return SendOutcome(SendState.FAILED, 0, 0, ResultCode.GENERIC_FAILURE, rowId = rowId)
         }
 
         if (parts.size > SendValidator.MAX_PARTS) {
             repository.updateOutgoingStatus(rowId, MessageStatus.FAILED)
-            return SendOutcome(SendState.FAILED, 0, parts.size, ResultCode.LIMIT_EXCEEDED)
+            return SendOutcome(SendState.FAILED, 0, parts.size, ResultCode.LIMIT_EXCEEDED, rowId = rowId)
         }
 
         repository.updateOutgoingPartCount(rowId, parts.size)
@@ -133,12 +133,18 @@ class SmsSendCoordinator(
             // default, so this one has to file its own; the row also adopts the
             // provider's dedupe key here, before any result can arrive.
             repository.mirrorSentToProvider(rowId, destination, body, now)
-            SendOutcome(SendState.SENT, failedParts = 0, totalParts = parts.size, code = ResultCode.SENT)
+            SendOutcome(
+                SendState.SENT,
+                failedParts = 0,
+                totalParts = parts.size,
+                code = ResultCode.SENT,
+                rowId = rowId,
+            )
         } catch (throwable: Throwable) {
             android.util.Log.e(LogTags.SEND, "Failed to send message", throwable)
             repository.updateOutgoingStatus(rowId, MessageStatus.FAILED)
             trackers.discard(token)
-            SendOutcome(SendState.FAILED, 0, parts.size, ResultCode.GENERIC_FAILURE)
+            SendOutcome(SendState.FAILED, 0, parts.size, ResultCode.GENERIC_FAILURE, rowId = rowId)
         }
     }
 
@@ -212,6 +218,11 @@ class SmsSendCoordinator(
                     notifySendFailed(repository, rowId)
                 }
             }
+            // The tracker is single-use. Keeping resolved ones would grow the
+            // process-wide map for the life of the app, one entry per send. A
+            // later delivery report takes the no-tracker path; the DAO guards a
+            // FAILED row from being revived there.
+            trackers.discard(rowId)
         }
     }
 
@@ -251,11 +262,17 @@ class ConcurrentTrackers {
 
     private val trackers = mutableMapOf<Long, MultipartSendTracker>()
 
+    /**
+     * The persisted row id is the token. A counter would start again at 1 in a
+     * new process, so a result PendingIntent from a send before the restart could
+     * be applied to a later send that happened to receive the same counter value.
+     * Room's AUTOINCREMENT id is never reused, which keeps stale results keyed
+     * to the message they actually belong to.
+     */
     @Synchronized
     fun register(rowId: Long, parts: Int): Long {
-        val token = nextToken++
-        trackers[token] = MultipartSendTracker(expectedParts = parts)
-        return token
+        trackers[rowId] = MultipartSendTracker(expectedParts = parts)
+        return rowId
     }
 
     /** Registers a pre-built tracker under a token from a previous process. */
@@ -274,6 +291,4 @@ class ConcurrentTrackers {
 
     @Synchronized
     fun resolvedTokens(): Set<Long> = trackers.filterValues { it.isResolved }.keys
-
-    private var nextToken = 1L
 }

@@ -1,6 +1,5 @@
 package com.anttech.smsapp.data
 
-import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.anttech.smsapp.data.local.MessageDirection
 import com.anttech.smsapp.data.local.MessageStatus
@@ -10,6 +9,7 @@ import com.anttech.smsapp.data.telephony.ProviderMessageMapper
 import com.anttech.smsapp.data.telephony.ProviderRowRef
 import com.anttech.smsapp.sms.receive.InboundMessage
 import com.anttech.smsapp.testing.RecordingTelephonyMessageWriter
+import com.anttech.smsapp.testing.inlineInMemoryDatabase
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -34,10 +34,10 @@ class WriteBackTest {
 
     @Before
     fun setUp() {
-        database = Room.inMemoryDatabaseBuilder(
+        database = inlineInMemoryDatabase(
             ApplicationProvider.getApplicationContext(),
             SmsDatabase::class.java,
-        ).build()
+        )
         writer = RecordingTelephonyMessageWriter()
         repository = MessageRepository(
             database.conversationDao(),

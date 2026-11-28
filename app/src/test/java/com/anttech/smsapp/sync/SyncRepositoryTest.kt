@@ -13,7 +13,11 @@ import com.anttech.smsapp.data.local.MessageStatus
 import com.anttech.smsapp.data.local.SmsDatabase
 import com.anttech.smsapp.testing.MainDispatcherRule
 import com.anttech.smsapp.testing.inlineInMemoryDatabase
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.util.zip.GZIPInputStream
+import java.util.zip.GZIPOutputStream
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -244,6 +248,27 @@ class SyncRepositoryTest {
         }
 
     @Test
+    fun `a file with a malformed record is re-read until a clean copy arrives`() =
+        runTest(mainDispatcherRule.testDispatcher) {
+            drive.put(peerFileName, peerFileWithMalformedRecord(remoteRow()))
+
+            assertEquals(SyncOutcome.Success(1), repository.sync())
+            assertEquals(1, drive.downloadCount)
+            assertEquals(1, storedMessages().size)
+
+            // The good record landed, but the bad line means the file may have
+            // been repaired at the same revision. Advancing the cursor here
+            // would hide the repair forever.
+            assertEquals(SyncOutcome.Success(0), repository.sync())
+            assertEquals(2, drive.downloadCount)
+
+            drive.put(peerFileName, peerFile(remoteRow()))
+            repository.sync()
+
+            assertEquals(3, drive.downloadCount)
+        }
+
+    @Test
     fun `this device's own file is never read back`() = runTest(mainDispatcherRule.testDispatcher) {
         seedLocalMessage(body = "mine")
         repository.sync()
@@ -346,6 +371,28 @@ class SyncRepositoryTest {
         }
 
     @Test
+    fun `a local filing is remembered so it cannot reappear later`() =
+        runTest(mainDispatcherRule.testDispatcher) {
+            seedLocalMessage(body = "mine")
+            val id = storedConversation()!!.id
+            database.conversationDao().setArchived(listOf(id), isArchived = true)
+            val payload = peerFile(conversations = listOf(filing(spam = true)))
+            drive.put(peerFileName, payload)
+
+            repository.sync()
+            assertTrue(storedConversation()!!.isArchived)
+            assertTrue(!storedConversation()!!.isSpam)
+
+            database.conversationDao().setArchived(listOf(id), isArchived = false)
+            drive.put(peerFileName, payload)
+            repository.sync()
+
+            val after = storedConversation()!!
+            assertTrue(!after.isArchived)
+            assertTrue(!after.isSpam)
+        }
+
+    @Test
     fun `a folder applied once is not applied again after the user moves the thread`() =
         runTest(mainDispatcherRule.testDispatcher) {
             seedLocalMessage(body = "mine")
@@ -393,6 +440,26 @@ class SyncRepositoryTest {
             // A draft is the user's own unfinished writing; a restore that
             // replaced it would destroy work the backup cannot give back.
             assertEquals("my unfinished text", database.draftDao().get(id))
+        }
+
+    @Test
+    fun `a local draft is remembered so the peer's draft cannot return later`() =
+        runTest(mainDispatcherRule.testDispatcher) {
+            seedLocalMessage(body = "mine")
+            val id = storedConversation()!!.id
+            database.draftDao().save(DraftEntity(conversationId = id, body = "my words"))
+            val payload = peerFile(conversations = listOf(filing(drafts = listOf("theirs"))))
+            drive.put(peerFileName, payload)
+
+            repository.sync()
+            assertEquals("my words", database.draftDao().get(id))
+
+            val draftId = database.draftDao().observeDraftConversations().first().single().draftId
+            database.draftDao().deleteById(draftId)
+            drive.put(peerFileName, payload)
+            repository.sync()
+
+            assertNull(database.draftDao().get(id))
         }
 
     @Test
@@ -582,6 +649,16 @@ class SyncRepositoryTest {
         conversations = conversations,
     )
 
+    /** A real payload with one torn line appended, as a damaged upload would have. */
+    private fun peerFileWithMalformedRecord(record: MessageExportRow): ByteArray {
+        val text = GZIPInputStream(ByteArrayInputStream(peerFile(record)))
+            .use { it.readBytes().toString(Charsets.UTF_8) }
+        val damaged = "$text{not json}\n".toByteArray(Charsets.UTF_8)
+        val out = ByteArrayOutputStream()
+        GZIPOutputStream(out).use { it.write(damaged) }
+        return out.toByteArray()
+    }
+
     /** A conversation's folder and drafts, as another phone would publish them. */
     private fun filing(
         address: String = "+15551234567",
@@ -646,7 +723,7 @@ class SyncRepositoryTest {
 
         private val contents = linkedMapOf<String, ByteArray>()
         private val fileIds = mutableMapOf<String, String>()
-        private val revisions = mutableMapOf<String, Long>()
+        private val revisions = mutableMapOf<String, String>()
         private var nextId = 1
         private var nextRevision = 100L
 
@@ -665,7 +742,7 @@ class SyncRepositoryTest {
         fun put(name: String, content: ByteArray) {
             fileIds.getOrPut(name) { "file-${nextId++}" }
             contents[name] = content
-            revisions[name] = nextRevision++
+            revisions[name] = "rev-${nextRevision++}"
         }
 
         fun content(name: String): ByteArray? = contents[name]
@@ -700,7 +777,7 @@ class SyncRepositoryTest {
                 replaces += 1
             }
             contents[name] = content
-            val version = nextRevision++
+            val version = "rev-${nextRevision++}"
             revisions[name] = version
             return DriveFile(
                 id = fileIds.getValue(name),

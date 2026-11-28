@@ -5,7 +5,9 @@ import com.anttech.smsapp.sms.send.SendOutcome
 import com.anttech.smsapp.sms.send.SendState
 import com.anttech.smsapp.sms.send.SendValidator
 import com.anttech.smsapp.testing.MainDispatcherRule
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -14,6 +16,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class ComposeViewModelTest {
 
     @get:Rule
@@ -27,7 +30,17 @@ class ComposeViewModelTest {
         send: suspend (String, String) -> SendOutcome = { _, _ ->
             SendOutcome(SendState.SENT, 0, 1, ResultCode.SENT)
         },
-    ) = ComposeViewModel(recipient, draft, { roleHeld }, send, autoSend)
+        initialDraftId: Long? = null,
+        persistDraft: suspend (String, String, Long?) -> Long? = { _, _, _ -> null },
+    ) = ComposeViewModel(
+        recipient,
+        draft,
+        { roleHeld },
+        send,
+        autoSend,
+        initialDraftId,
+        persistDraft,
+    )
 
     @Test
     fun `the parsed intent pre-fills the composer`() = runTest(mainDispatcherRule.testDispatcher) {
@@ -37,6 +50,70 @@ class ComposeViewModelTest {
         assertEquals("+15551234567", state.recipient)
         assertEquals("on my way", state.draft)
     }
+
+    @Test
+    fun `edits are persisted and reuse the same draft row`() =
+        runTest(mainDispatcherRule.testDispatcher) {
+            val writes = mutableListOf<Pair<String, Long?>>()
+            val model = viewModel(persistDraft = { _, body, id ->
+                writes += body to id
+                77L
+            })
+
+            model.onDraftChanged("hello")
+            model.onDraftChanged("hello there")
+            advanceUntilIdle()
+
+            assertEquals(listOf("hello" to null, "hello there" to 77L), writes)
+        }
+
+    @Test
+    fun `flushing waits for the newest draft state`() =
+        runTest(mainDispatcherRule.testDispatcher) {
+            var lastWritten: String? = null
+            val model = viewModel(persistDraft = { _, body, _ ->
+                lastWritten = body
+                null
+            })
+
+            model.onDraftChanged("unsent words")
+            model.flushDraft()
+
+            assertEquals("unsent words", lastWritten)
+        }
+
+    @Test
+    fun `a cleared draft forgets its row id`() =
+        runTest(mainDispatcherRule.testDispatcher) {
+            val seenIds = mutableListOf<Long?>()
+            val model = viewModel(persistDraft = { _, body, id ->
+                seenIds += id
+                if (body.isEmpty()) null else 42L
+            })
+
+            model.onDraftChanged("draft")
+            model.onDraftChanged("")
+            model.onDraftChanged("new draft")
+            advanceUntilIdle()
+
+            assertEquals(listOf<Long?>(null, 42L, null), seenIds)
+        }
+
+    @Test
+    fun `a successful send clears the stored draft`() =
+        runTest(mainDispatcherRule.testDispatcher) {
+            val written = mutableListOf<String>()
+            val model = viewModel(draft = "hello", persistDraft = { _, body, _ ->
+                written += body
+                null
+            })
+
+            model.onSend()
+            model.uiState.first { it.isFinished }
+            advanceUntilIdle()
+
+            assertEquals("", written.last())
+        }
 
     @Test
     fun `picked recipients append and duplicates are ignored`() = runTest(mainDispatcherRule.testDispatcher) {

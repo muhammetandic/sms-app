@@ -135,23 +135,25 @@ fun SearchScreen(
 /**
  * Highlights occurrences of [query] in [text] with [highlightStyle].
  */
-private fun highlightQuery(
+internal fun highlightQuery(
     text: String,
     query: String,
     highlightStyle: SpanStyle,
 ): AnnotatedString {
     val trimmed = query.trim()
     if (trimmed.isEmpty() || text.isEmpty()) return AnnotatedString(text)
-    val lowerText = text.lowercase()
-    val lowerQuery = trimmed.lowercase()
     return buildAnnotatedString {
         append(text)
         var startIndex = 0
-        while (startIndex < text.length) {
-            val index = lowerText.indexOf(lowerQuery, startIndex)
+        // Match in the original string. Lowercasing first can expand one char
+        // into two (Turkish İ becomes i + combining dot), so offsets in the
+        // lowercased copy do not address the displayed text and can run past
+        // its end.
+        while (startIndex + trimmed.length <= text.length) {
+            val index = text.indexOf(trimmed, startIndex, ignoreCase = true)
             if (index == -1) break
-            addStyle(highlightStyle, index, index + lowerQuery.length)
-            startIndex = index + lowerQuery.length
+            addStyle(highlightStyle, index, index + trimmed.length)
+            startIndex = index + trimmed.length
         }
     }
 }

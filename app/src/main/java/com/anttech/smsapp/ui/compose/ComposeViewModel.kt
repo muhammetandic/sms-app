@@ -11,6 +11,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 data class ComposeUiState(
     /**
@@ -60,7 +62,19 @@ class ComposeViewModel(
     private val isSmsRoleHeld: () -> Boolean,
     private val send: suspend (String, String) -> SendOutcome,
     autoSend: Boolean = false,
+    private val initialDraftId: Long? = null,
+    /**
+     * Writes the composer to the store as it is edited. Waiting for "back" alone
+     * loses text when the system finishes the activity or the process dies. The
+     * returned id is reused so repeated keystrokes update one draft row instead
+     * of leaving a new row per character; null means there is no row to update.
+     */
+    private val persistDraft: suspend (recipient: String, body: String, draftId: Long?) -> Long? =
+        { _, _, _ -> null },
 ) : ViewModel() {
+
+    private var draftId = initialDraftId
+    private val draftMutex = Mutex()
 
     private val mutableState = MutableStateFlow(
         ComposeUiState(recipient = initialRecipient, draft = initialDraft),
@@ -95,6 +109,7 @@ class ComposeViewModel(
             addRecipient(part)
         }
         if (pending.isNotEmpty()) mutableState.update { it.copy(recipientInput = "") }
+        scheduleDraftSave()
     }
 
     /**
@@ -118,18 +133,22 @@ class ComposeViewModel(
                 )
             }
         }
+        scheduleDraftSave()
     }
 
     /** Drops [address] from the recipient list, and its name with it. */
-    fun removeRecipient(address: String) = mutableState.update {
+    fun removeRecipient(address: String) {
         val trimmed = address.trim()
-        it.copy(
-            recipient = recipientAddresses(it.recipient)
-                .filterNot { current -> current.equals(trimmed, ignoreCase = true) }
-                .joinToString(", "),
-            recipientNames = it.recipientNames - trimmed,
-            error = null,
-        )
+        mutableState.update {
+            it.copy(
+                recipient = recipientAddresses(it.recipient)
+                    .filterNot { current -> current.equals(trimmed, ignoreCase = true) }
+                    .joinToString(", "),
+                recipientNames = it.recipientNames - trimmed,
+                error = null,
+            )
+        }
+        scheduleDraftSave()
     }
 
     /** Remembers the contact name behind [address] so its chip can display it. */
@@ -137,8 +156,30 @@ class ComposeViewModel(
         it.copy(recipientNames = it.recipientNames + (address.trim() to name))
     }
 
-    fun onDraftChanged(value: String) = mutableState.update {
-        it.copy(draft = value, error = null)
+    fun onDraftChanged(value: String) {
+        mutableState.update { it.copy(draft = value, error = null) }
+        scheduleDraftSave()
+    }
+
+    /**
+     * Saves the current composer text and waits for the write. Called before the
+     * screen is popped, where a ViewModel-scoped coroutine would be cancelled
+     * as soon as the destination is removed.
+     */
+    suspend fun flushDraft() = draftMutex.withLock { persistCurrentDraft() }
+
+    private fun scheduleDraftSave() {
+        viewModelScope.launch {
+            draftMutex.withLock { persistCurrentDraft() }
+        }
+    }
+
+    private suspend fun persistCurrentDraft() {
+        val state = mutableState.value
+        // The store's answer is the id to use next time. Null means the row was
+        // cleared, so keeping the old id would write into a deleted row on the
+        // next keystroke.
+        draftId = persistDraft(state.recipient, state.draft, draftId)
     }
 
     fun onSend() {
@@ -175,11 +216,13 @@ class ComposeViewModel(
                     // Returning to the caller is the expected end state for a
                     // SENDTO request; leaving the screen up looks like a hang.
                     mutableState.update {
-                        // Clear the consumed body before navigation. The
-                        // compose destination saves non-empty text on back,
-                        // and a successful send must never become a draft.
+                        // Clear the consumed body before navigation. The store
+                        // is updated here too, not only on back: a system finish
+                        // between the send and the pop must not leave the sent
+                        // text behind as a draft.
                         it.copy(draft = "", isFinished = true)
                     }
+                    scheduleDraftSave()
                 }
             } finally {
                 mutableState.update { it.copy(isSending = false) }
@@ -196,10 +239,20 @@ class ComposeViewModel(
             isSmsRoleHeld: () -> Boolean,
             send: suspend (String, String) -> SendOutcome,
             autoSend: Boolean = false,
+            initialDraftId: Long? = null,
+            persistDraft: suspend (String, String, Long?) -> Long? = { _, _, _ -> null },
         ) = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                ComposeViewModel(initialRecipient, initialDraft, isSmsRoleHeld, send, autoSend) as T
+                ComposeViewModel(
+                    initialRecipient,
+                    initialDraft,
+                    isSmsRoleHeld,
+                    send,
+                    autoSend,
+                    initialDraftId,
+                    persistDraft,
+                ) as T
         }
     }
 }

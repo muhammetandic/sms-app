@@ -22,8 +22,14 @@ object MultipartReassembler {
     fun reassemble(parts: List<SmsPart>): InboundMessage? {
         if (parts.isEmpty()) return null
 
-        val address = parts.first().originatingAddress
+        val address = parts.first().originatingAddress.trim()
         if (address.isBlank()) return null
+
+        // The queue holds one batch per broadcast, but a batch can still carry
+        // parts from two senders if a platform or a queue rewrite merges them.
+        // Joining those into one message would attribute the tail to the first
+        // address and send the reply to the wrong person, so refuse the batch.
+        if (parts.any { it.originatingAddress.trim() != address }) return null
 
         if (parts.size > MAX_PARTS) return null
 
@@ -39,7 +45,7 @@ object MultipartReassembler {
         val timestampMillis = parts.minOf { it.timestampMillis }
 
         return InboundMessage(
-            address = address.trim(),
+            address = address,
             body = bodies.joinToString(separator = ""),
             timestampMillis = timestampMillis,
             parts = parts.size,

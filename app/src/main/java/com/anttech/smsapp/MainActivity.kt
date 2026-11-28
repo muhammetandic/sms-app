@@ -32,6 +32,7 @@ class MainActivity : ComponentActivity() {
      * and a second SENDTO intent is not ignored.
      */
     private var launchTarget by mutableStateOf<LaunchTarget?>(null)
+    private var nextRequestToken = 0L
 
     private lateinit var providerChangeObserver: ProviderChangeObserver
     private val providerChangeScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -40,7 +41,10 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
-        launchTarget = savedInstanceState?.readLaunchTarget() ?: intent.toLaunchTarget()
+        val restored = savedInstanceState?.readLaunchTarget()
+        val initial = restored ?: intent.toLaunchTarget()?.copy(requestToken = ++nextRequestToken)
+        if (initial != null) nextRequestToken = initial.requestToken
+        launchTarget = initial
 
         // Two startup chores that must not block the first frame. A message can
         // be persisted as SENDING, then have its send result delivered to a dead
@@ -77,6 +81,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
+        launchTarget?.let { outState.putLong(STATE_REQUEST_TOKEN, it.requestToken) }
         launchTarget?.conversationId?.let { outState.putLong(STATE_CONVERSATION_ID, it) }
         launchTarget?.composeRequest?.let { request ->
             outState.putString(STATE_COMPOSE_RECIPIENT, request.recipient)
@@ -88,8 +93,11 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         // singleTop means a second SENDTO arrives here rather than creating a new
-        // instance, so the target has to be re-read or the request is dropped.
-        intent.toLaunchTarget()?.let { launchTarget = it }
+        // instance. The token makes two identical texts two requests: dropping
+        // the second because it equals the first would silently lose a share.
+        intent.toLaunchTarget()?.let { target ->
+            launchTarget = target.copy(requestToken = ++nextRequestToken)
+        }
     }
 
     override fun onDestroy() {
@@ -142,14 +150,19 @@ class MainActivity : ComponentActivity() {
         val recipient = getString(STATE_COMPOSE_RECIPIENT)
         val body = getString(STATE_COMPOSE_BODY)
 
+        val requestToken = getLong(STATE_REQUEST_TOKEN, 0L)
         return when {
-            recipient != null -> LaunchTarget(composeRequest = ComposeRequest(recipient, body.orEmpty()))
-            conversationId != null -> LaunchTarget(conversationId = conversationId)
+            recipient != null -> LaunchTarget(
+                composeRequest = ComposeRequest(recipient, body.orEmpty(), requestToken = requestToken),
+                requestToken = requestToken,
+            )
+            conversationId != null -> LaunchTarget(conversationId = conversationId, requestToken = requestToken)
             else -> null
         }
     }
 
     private companion object {
+        const val STATE_REQUEST_TOKEN = "com.anttech.smsapp.extra.STATE_REQUEST_TOKEN"
         const val STATE_CONVERSATION_ID = "com.anttech.smsapp.extra.STATE_CONVERSATION_ID"
         const val STATE_COMPOSE_RECIPIENT = "com.anttech.smsapp.extra.STATE_COMPOSE_RECIPIENT"
         const val STATE_COMPOSE_BODY = "com.anttech.smsapp.extra.STATE_COMPOSE_BODY"
@@ -160,6 +173,7 @@ class MainActivity : ComponentActivity() {
 private data class LaunchTarget(
     val conversationId: Long? = null,
     val composeRequest: ComposeRequest? = null,
+    val requestToken: Long = 0L,
 )
 
 const val EXTRA_CONVERSATION_ID = "com.anttech.smsapp.extra.CONVERSATION_ID"

@@ -1,5 +1,8 @@
 package com.anttech.smsapp.sms.respond
 
+import android.Manifest
+import android.app.Application
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
@@ -8,6 +11,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.anttech.smsapp.data.DataGraph
 import com.anttech.smsapp.data.MessageRepository
 import com.anttech.smsapp.data.local.SmsDatabase
+import com.anttech.smsapp.notify.NotificationIds
 import com.anttech.smsapp.sms.send.SendGraph
 import com.anttech.smsapp.sms.send.SmsSendCoordinator
 import com.anttech.smsapp.sms.send.SmsTransport
@@ -27,6 +31,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowNotificationManager
 
 /**
  * RESPOND_VIA_MESSAGE, the reply path used by contact cards and the call screen.
@@ -43,14 +49,17 @@ class RespondViaMessageServiceTest {
     @get:Rule
     val mainDispatcherRule = MainDispatcherRule()
 
-    private val context: Context = ApplicationProvider.getApplicationContext()
+    private val context: Application = ApplicationProvider.getApplicationContext()
 
     private lateinit var database: SmsDatabase
     private lateinit var repository: MessageRepository
     private lateinit var transport: RecordingTransport
+    private lateinit var notifications: ShadowNotificationManager
 
     @Before
     fun setUp() {
+        shadowOf(context).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        notifications = shadowOf(context.getSystemService(NotificationManager::class.java))
         database = inlineInMemoryDatabase(context, SmsDatabase::class.java)
         repository = MessageRepository(
             database.conversationDao(),
@@ -95,6 +104,22 @@ class RespondViaMessageServiceTest {
         assertEquals(listOf("+15551234567"), transport.destinations)
         assertEquals(listOf("on my way"), transport.bodies)
     }
+
+    @Test
+    fun `a reply refused before the radio posts a failure alert`() =
+        runTest(mainDispatcherRule.testDispatcher) {
+            SendGraph.overrideForTest(
+                SmsSendCoordinator(context, transport, isRoleHeld = { false }),
+            )
+
+            start(replyIntent("smsto:+15551234567", text = "on my way"))
+
+            assertTrue("no role, no send", transport.destinations.isEmpty())
+            assertTrue(
+                "a caller with no UI must still learn the reply failed",
+                notifications.activeNotifications.any { it.id == NotificationIds.forFailedSend(null) },
+            )
+        }
 
     @Test
     fun `a body carried in the uri is used when no extra is present`() =

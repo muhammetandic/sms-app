@@ -1,11 +1,11 @@
 [versions]
-agp = "9.5.1"
+agp = "9.5.3"
 kotlin = "2.4.21"
 ksp = "2.3.14"
 coreKtx = "1.19.1"
-lifecycle = "2.11.0"
+lifecycle = "2.11.1"
 activityCompose = "1.13.0"
-composeBom = "2026.09.00"
+composeBom = "2026.11.01"
 room = "2.8.5"
 coreTesting = "2.2.0"
 junit = "4.13.2"
@@ -15,7 +15,7 @@ navigation = "2.10.2"
 espresso = "3.7.0"
 turbine = "1.2.1"
 coroutinesTest = "1.11.0"
-robolectric = "4.17"
+robolectric = "4.18.1"
 workManager = "2.12.0"
 # Google Play services only for the Drive consent/token flow (`Identity`), which
 # is the supported replacement for the shut-down Drive Android API.

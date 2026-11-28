@@ -5,7 +5,7 @@ Android SMS client. Kotlin + Jetpack Compose, single `:app` module, no backend.
 ## Commands
 
 ```bash
-export JAVA_HOME=/home/linuxbrew/.linuxbrew/Cellar/openjdk@21/21.0.12.1/libexec
+export JAVA_HOME=/home/linuxbrew/.linuxbrew/Cellar/openjdk@21/21.0.13.1/libexec
 ./gradlew :app:assembleDebug          # build debug APK
 ./gradlew :app:testDebugUnitTest      # run the unit test suite
 ./gradlew :app:lintDebug              # Android lint
@@ -18,7 +18,7 @@ Debug installs as `com.anttech.smsapp.debug` alongside a release build.
 
 **Never uninstall or clear app data on a device, only update in place.** The install on the connected device is the user's daily driver: `adb uninstall`, `pm clear`, `pm uninstall`, `installDebug` preceded by any of them, or `-r` replaced by a clean install destroys the local Room store and the SMS role, which the user does not want to set up again. Use `./gradlew :app:installDebug` or `adb install -r` only, and treat a downgrade or signature conflict as a reason to stop and ask rather than to wipe.
 
-Toolchain: AGP 9.5.1, AGP built-in Kotlin 2.4.21 (no `org.jetbrains.kotlin.android`), KSP 2.3.14, Gradle 9.9.1 wrapper, `minSdk 30` / `compileSdk` `targetSdk` 37, Java 21. Versions live in `gradle/libs.versions.toml` — add new dependencies there, never inline coordinates in `app/build.gradle.kts`. KSP registers generated sources via the (now-opted-back-in) `kotlin.sourceSets`, so keep `android.disallowKotlinSourceSets=false` in `gradle.properties`.
+Toolchain: AGP 9.5.3, AGP built-in Kotlin 2.4.21 (no `org.jetbrains.kotlin.android`), KSP 2.3.14, Gradle 9.9.3 wrapper, `minSdk 30` / `compileSdk 37` + `compileSdkMinor 2` / `targetSdk 37`, Java 21. Versions live in `gradle/libs.versions.toml` — add new dependencies there, never inline coordinates in `app/build.gradle.kts`. KSP registers generated sources via the (now-opted-back-in) `kotlin.sourceSets`, so keep `android.disallowKotlinSourceSets=false` in `gradle.properties`.
 
 ## Architecture
 

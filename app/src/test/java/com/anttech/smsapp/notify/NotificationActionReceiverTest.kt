@@ -11,6 +11,9 @@ import com.anttech.smsapp.data.DataGraph
 import com.anttech.smsapp.data.MessageRepository
 import com.anttech.smsapp.data.local.SmsDatabase
 import com.anttech.smsapp.sms.receive.InboundMessage
+import com.anttech.smsapp.sms.send.ResultCode
+import com.anttech.smsapp.sms.send.SendOutcome
+import com.anttech.smsapp.sms.send.SendState
 import com.anttech.smsapp.testing.DirectExecutor
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -156,6 +159,7 @@ class NotificationActionReceiverTest {
         NotificationActionReceiver(sendReply = { recipient, body ->
             sentRecipient = recipient
             sentBody = body
+            SendOutcome(SendState.SENT, 0, 1, ResultCode.SENT)
         }).onReceive(context, replyIntent("on my way"))
 
         // The receiver sends from its own scope, so the captured values must be
@@ -175,11 +179,23 @@ class NotificationActionReceiverTest {
     fun `reply with an empty reply text does not send`() {
         var sendCount = 0
 
-        NotificationActionReceiver(sendReply = { _, _ -> sendCount += 1 })
-            .onReceive(context, replyIntent("   "))
+        NotificationActionReceiver(sendReply = { _, _ ->
+            sendCount += 1
+            SendOutcome(SendState.SENT, 0, 1, ResultCode.SENT)
+        }).onReceive(context, replyIntent("   "))
         NotificationActionReceiver.awaitIdle()
 
         assertEquals(0, sendCount)
+    }
+
+    @Test
+    fun `a failed reply leaves the thread unread and the alert unreplied`() {
+        NotificationActionReceiver(sendReply = { _, _ ->
+            SendOutcome(SendState.FAILED, 0, 0, ResultCode.NO_DEFAULT_SMS_APP)
+        }).onReceive(context, replyIntent("on my way"))
+        NotificationActionReceiver.awaitIdle()
+
+        assertEquals("a reply that never left must not mark the thread read", 1, unreadInInbox())
     }
 
     @Test
@@ -190,7 +206,9 @@ class NotificationActionReceiverTest {
             conversationId = conversationId,
         )
 
-        NotificationActionReceiver(sendReply = { _, _ -> }).onReceive(context, replyIntent("on my way"))
+        NotificationActionReceiver(sendReply = { _, _ ->
+            SendOutcome(SendState.SENT, 0, 1, ResultCode.SENT)
+        }).onReceive(context, replyIntent("on my way"))
 
         // The re-post happens on the receiver's own scope, so it is polled for
         // like the store writes are. The remote-input history is what marks the

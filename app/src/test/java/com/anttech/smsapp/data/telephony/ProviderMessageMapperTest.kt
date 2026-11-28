@@ -89,6 +89,28 @@ class ProviderMessageMapperTest {
     }
 
     @Test
+    fun `a queued send is outgoing`() {
+        val mapped = ProviderMessageMapper.map(
+            providerMessage(
+                type = SmsProviderTypes.MESSAGE_TYPE_QUEUED,
+                status = SmsProviderTypes.STATUS_PENDING,
+            ),
+        )!!
+
+        assertEquals(MessageDirection.OUTGOING, mapped.direction)
+        assertEquals(MessageStatus.SENT, mapped.status)
+    }
+
+    @Test
+    fun `a provider draft is not imported as a sent message`() {
+        assertNull(
+            ProviderMessageMapper.map(
+                providerMessage(type = SmsProviderTypes.MESSAGE_TYPE_DRAFT),
+            ),
+        )
+    }
+
+    @Test
     fun `a row with no address is skipped rather than filed somewhere arbitrary`() {
         assertNull(ProviderMessageMapper.map(providerMessage(address = "")))
         assertNull(ProviderMessageMapper.map(providerMessage(address = "   ")))

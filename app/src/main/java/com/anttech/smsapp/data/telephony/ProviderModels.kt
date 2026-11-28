@@ -40,5 +40,5 @@ object SmsProviderTypes {
 
     fun isOutgoing(type: Int): Boolean =
         type == MESSAGE_TYPE_SENT || type == MESSAGE_TYPE_OUTBOX ||
-            type == MESSAGE_TYPE_DRAFT || type == MESSAGE_TYPE_FAILED
+            type == MESSAGE_TYPE_QUEUED || type == MESSAGE_TYPE_FAILED
 }

@@ -196,10 +196,13 @@ class ThreadViewModel(
     }
 
     /**
-     * Re-sends a failed outgoing message. The failed row is dropped and the text
-     * is composed again through the normal send path, so a retry behaves exactly
-     * like a fresh message: same validation, same status resolution, and the
-     * failed bubble is replaced rather than corrected in place.
+     * Re-sends a failed outgoing message through the normal send path.
+     *
+     * The old row is removed only once the send has recorded a replacement. A
+     * send refused before persistence - role or SEND_SMS loss, bad recipient -
+     * returns a failure with no row id, and deleting first would lose the only
+     * copy of the text. Keeping the failed bubble in that case also leaves the
+     * retry action available for the next attempt.
      */
     fun resendMessage(messageId: Long) {
         viewModelScope.launch {
@@ -207,11 +210,14 @@ class ThreadViewModel(
             if (message.direction != MessageDirection.OUTGOING || message.status != MessageStatus.FAILED) {
                 return@launch
             }
-            repository.deleteMessage(messageId)
             sending.value = true
             lastFailure.value = null
             try {
                 val outcome = send(recipient, message.body)
+                val replacementId = outcome.rowId
+                if (replacementId != null && replacementId != messageId) {
+                    repository.deleteMessage(messageId)
+                }
                 if (outcome.state == SendState.FAILED) {
                     lastFailure.value = ThreadFailure.SEND
                 }

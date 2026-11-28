@@ -340,7 +340,7 @@ class ThreadViewModelTest {
             sentBody = body
             val id = repository.recordOutgoing(address, body, 5_000L)
             repository.updateOutgoingStatus(id, MessageStatus.SENT)
-            SendOutcome(SendState.SENT, 0, 1, ResultCode.SENT)
+            SendOutcome(SendState.SENT, 0, 1, ResultCode.SENT, rowId = id)
         })
         model.awaitLoaded()
         val failedId = repository.recordOutgoing(recipient, "retry me", 4_000L)
@@ -350,6 +350,44 @@ class ThreadViewModelTest {
         assertEquals("retry me", sentBody)
         val state = model.uiState.first { it.messages.any { it.body == "retry me" } }
         assertEquals(MessageStatus.SENT, state.messages.single { it.body == "retry me" }.status)
+    }
+
+    @Test
+    fun `a retry refused before persistence keeps the failed row`() = runTest(mainDispatcherRule.testDispatcher) {
+        val conversationId = givenInbound("hi", 1_000L)
+        val model = viewModel(conversationId, send = { _, _ ->
+            SendOutcome(SendState.FAILED, 0, 0, ResultCode.NO_DEFAULT_SMS_APP)
+        })
+        model.awaitLoaded()
+        val failedId = repository.recordOutgoing(recipient, "keep me", 4_000L)
+        repository.updateOutgoingStatus(failedId, MessageStatus.FAILED)
+
+        model.resendMessage(failedId)
+
+        val retry = model.uiState.value.messages.single { it.body == "keep me" }
+        assertEquals(failedId, retry.id)
+        assertEquals(MessageStatus.FAILED, retry.status)
+        assertEquals(ThreadFailure.SEND, model.uiState.value.lastFailure)
+    }
+
+    @Test
+    fun `a retry that records then fails leaves one failed row`() = runTest(mainDispatcherRule.testDispatcher) {
+        val conversationId = givenInbound("hi", 1_000L)
+        val model = viewModel(conversationId, send = { address, body ->
+            val id = repository.recordOutgoing(address, body, 5_000L)
+            repository.updateOutgoingStatus(id, MessageStatus.FAILED)
+            SendOutcome(SendState.FAILED, 1, 1, ResultCode.RADIO_OFF, rowId = id)
+        })
+        model.awaitLoaded()
+        val failedId = repository.recordOutgoing(recipient, "retry me", 4_000L)
+        repository.updateOutgoingStatus(failedId, MessageStatus.FAILED)
+
+        model.resendMessage(failedId)
+
+        val messages = model.uiState.value.messages.filter { it.body == "retry me" }
+        assertEquals(1, messages.size)
+        assertTrue("the fresh failure replaces the stale one", messages.single().id != failedId)
+        assertEquals(MessageStatus.FAILED, messages.single().status)
     }
 
     @Test

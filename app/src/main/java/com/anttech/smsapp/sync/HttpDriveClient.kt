@@ -4,11 +4,14 @@ import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLEncoder
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+
+private const val FILES_URL = "https://www.googleapis.com/drive/v3/files"
 
 /**
  * [DriveClient] over the Drive REST API v3.
@@ -23,23 +26,18 @@ import org.json.JSONObject
  */
 class HttpDriveClient(private val tokens: AccessTokenProvider) : DriveClient {
 
-    override suspend fun listAppData(): List<DriveFile> {
-        val response = request("GET", "$FILES_URL?spaces=appDataFolder&fields=files(id,name,version,size)&pageSize=100")
-        val files = JSONObject(String(response, Charsets.UTF_8)).optJSONArray("files")
-            ?: return emptyList()
-        return buildList {
-            for (index in 0 until files.length()) {
-                val file = files.optJSONObject(index) ?: continue
-                val id = file.optString("id").takeIf { it.isNotEmpty() } ?: continue
-                add(
-                    DriveFile(
-                        id = id,
-                        name = file.optString("name"),
-                        version = file.optString("version").toLongOrNull() ?: 0L,
-                        size = file.optString("size").toLongOrNull() ?: 0L,
-                    ),
-                )
-            }
+    override suspend fun listAppData(): List<DriveFile> = buildList {
+        var pageToken: String? = null
+        val seenTokens = mutableSetOf<String>()
+        while (true) {
+            val (files, nextToken) = parseFilePage(request("GET", fileListUrl(pageToken)))
+            addAll(files)
+            if (nextToken == null) break
+            // Drive can repeat a token when a caller mishandles a partial page.
+            // Without this guard a bad response would spin forever, holding the
+            // sync mutex and never uploading this device's own snapshot.
+            if (!seenTokens.add(nextToken)) throw IOException("Drive repeated a list page token")
+            pageToken = nextToken
         }
     }
 
@@ -165,17 +163,49 @@ class HttpDriveClient(private val tokens: AccessTokenProvider) : DriveClient {
         return DriveFile(
             id = json.optString("id"),
             name = json.optString("name", fallbackName),
-            version = json.optString("version").toLongOrNull() ?: 0L,
+            version = json.optString("version"),
             size = json.optString("size").toLongOrNull() ?: fallbackSize,
         )
     }
 
     private companion object {
-        const val FILES_URL = "https://www.googleapis.com/drive/v3/files"
         const val UPLOAD_URL = "https://www.googleapis.com/upload/drive/v3/files"
 
         const val CONNECT_TIMEOUT_MILLIS = 30_000
         const val READ_TIMEOUT_MILLIS = 60_000
+    }
+}
+
+/** One page of the app-data listing, plus the token Drive wants next. */
+internal fun parseFilePage(bytes: ByteArray): Pair<List<DriveFile>, String?> {
+    val json = JSONObject(String(bytes, Charsets.UTF_8))
+    val files = json.optJSONArray("files") ?: return emptyList<DriveFile>() to null
+    val parsed = buildList {
+        for (index in 0 until files.length()) {
+            val file = files.optJSONObject(index) ?: continue
+            val id = file.optString("id").takeIf { it.isNotEmpty() } ?: continue
+            add(
+                DriveFile(
+                    id = id,
+                    name = file.optString("name"),
+                    // Drive's revision is opaque text, never a number to be
+                    // parsed. Keep every character so the cursor compares exactly.
+                    version = file.optString("version"),
+                    size = file.optString("size").toLongOrNull() ?: 0L,
+                ),
+            )
+        }
+    }
+    return parsed to json.optString("nextPageToken").takeIf { it.isNotEmpty() }
+}
+
+/** The list URL for one page; the token is query text and must be encoded. */
+internal fun fileListUrl(pageToken: String?): String = buildString {
+    append(FILES_URL)
+    append("?spaces=appDataFolder&fields=nextPageToken,files(id,name,version,size)&pageSize=1000")
+    if (pageToken != null) {
+        append("&pageToken=")
+        append(URLEncoder.encode(pageToken, "UTF-8"))
     }
 }
 

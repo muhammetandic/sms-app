@@ -23,32 +23,48 @@ class SmsReceiveWork(
 
     override suspend fun doWork(): Result {
         val fileName = inputData.getString(KEY_PARTS_FILE) ?: return Result.failure()
-        val directory = File(applicationContext.filesDir, DIRECTORY)
-        val file = File(directory, fileName)
-        if (!file.canonicalPath.startsWith(directory.canonicalPath + File.separator)) {
-            Log.e(LogTags.RECEIVE, "Refused SMS queue file outside the app directory")
-            return Result.failure()
-        }
-        if (!file.isFile) {
-            Log.e(LogTags.RECEIVE, "SMS queue file is missing: $fileName")
-            return Result.failure()
-        }
-
-        return try {
-            val parts = readParts(file)
-            SmsReceiveWorker.handle(applicationContext, parts)
-            file.delete()
-            Result.success()
-        } catch (throwable: Throwable) {
-            Log.e(LogTags.RECEIVE, "Failed to handle queued incoming SMS", throwable)
-            Result.retry()
-        }
+        return processFile(applicationContext, fileName)
     }
 
     companion object {
         private const val KEY_PARTS_FILE = "parts_file"
         private const val DIRECTORY = "sms-incoming"
         private const val UNIQUE_WORK = "incoming-sms"
+
+        /** Handles one queued batch, separated from WorkManager for direct tests. */
+        internal suspend fun processFile(context: Context, fileName: String): Result {
+            val directory = File(context.filesDir, DIRECTORY)
+            val file = File(directory, fileName)
+            if (!file.canonicalPath.startsWith(directory.canonicalPath + File.separator)) {
+                Log.e(LogTags.RECEIVE, "Refused SMS queue file outside the app directory")
+                return Result.failure()
+            }
+            if (!file.isFile) {
+                Log.e(LogTags.RECEIVE, "SMS queue file is missing: $fileName")
+                return Result.failure()
+            }
+
+            // A corrupt queue file will never parse, however often WorkManager
+            // retries it. Worse, retrying holds the APPEND_OR_REPLACE chain open
+            // and blocks every later batch behind one bad file. Parsing is
+            // separated so only store failures retry; a truncated file is dropped.
+            val parts = try {
+                readParts(file)
+            } catch (unreadable: Exception) {
+                Log.e(LogTags.RECEIVE, "Discarding corrupt SMS queue file: $fileName", unreadable)
+                file.delete()
+                return Result.failure()
+            }
+
+            return try {
+                SmsReceiveWorker.handle(context, parts)
+                file.delete()
+                Result.success()
+            } catch (throwable: Throwable) {
+                Log.e(LogTags.RECEIVE, "Failed to handle queued incoming SMS", throwable)
+                Result.retry()
+            }
+        }
 
         fun enqueue(context: Context, parts: List<SmsPart>): Boolean = runCatching {
             val appContext = context.applicationContext
