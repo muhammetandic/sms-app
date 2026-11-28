@@ -8,6 +8,7 @@ import com.anttech.smsapp.data.MessageRepository
 import com.anttech.smsapp.data.local.MessageStatus
 import com.anttech.smsapp.notify.OutgoingFailureNotifier
 import com.anttech.smsapp.sms.receive.LogTags
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -132,7 +133,16 @@ class SmsSendCoordinator(
             // The platform writes sent rows only for apps that are not the
             // default, so this one has to file its own; the row also adopts the
             // provider's dedupe key here, before any result can arrive.
-            repository.mirrorSentToProvider(rowId, destination, body, now)
+            try {
+                repository.mirrorSentToProvider(rowId, destination, body, now)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                // Radio acceptance is the send result. A provider write failure
+                // must not fail the local row or discard callbacks that can still
+                // resolve it.
+                android.util.Log.e(LogTags.SEND, "Failed to mirror sent message to provider", error)
+            }
             SendOutcome(
                 SendState.SENT,
                 failedParts = 0,
@@ -140,6 +150,8 @@ class SmsSendCoordinator(
                 code = ResultCode.SENT,
                 rowId = rowId,
             )
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (throwable: Throwable) {
             android.util.Log.e(LogTags.SEND, "Failed to send message", throwable)
             repository.updateOutgoingStatus(rowId, MessageStatus.FAILED)

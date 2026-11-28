@@ -12,6 +12,7 @@ import com.anttech.smsapp.sms.receive.LogTags
 import com.anttech.smsapp.sms.send.SendGraph
 import com.anttech.smsapp.sms.send.SendOutcome
 import com.anttech.smsapp.sms.send.SendState
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -62,8 +63,10 @@ class NotificationActionReceiver(
         scope.launch {
             try {
                 apply(appContext, intent, action, conversationId, messageId)
-            } catch (throwable: Throwable) {
-                Log.e(LogTags.RECEIVE, "Failed to apply notification action $action", throwable)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Log.e(LogTags.RECEIVE, "Failed to apply notification action $action", error)
             } finally {
                 inFlight.decrementAndGet()
                 // Null in unit tests, where the broadcast never had a real
@@ -108,10 +111,15 @@ class NotificationActionReceiver(
                     cancel(context, conversationId)
                     return
                 }
-                val outcome = sendReply?.invoke(recipient.trim(), reply)
-                    ?: runCatching { SendGraph.coordinator(context).send(recipient.trim(), reply) }
-                        .onFailure { Log.e(LogTags.SEND, "Quick reply failed to send", it) }
-                        .getOrNull()
+                val outcome = try {
+                    sendReply?.invoke(recipient.trim(), reply)
+                        ?: SendGraph.coordinator(context).send(recipient.trim(), reply)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    Log.e(LogTags.SEND, "Quick reply failed to send", error)
+                    null
+                }
                 if (outcome?.state != SendState.SENT) {
                     // A reply that never left must not mark the thread read or
                     // replace the alert with a "replied" one. Leaving the original
@@ -149,8 +157,13 @@ class NotificationActionReceiver(
                 // A failure to mirror the read must not leave the alert on
                 // screen, so the notification is cancelled either way; the
                 // store write is best-effort behind dismissing it.
-                runCatching { conversationRepository.markConversationRead(conversationId) }
-                    .onFailure { Log.e(LogTags.RECEIVE, "Mark read failed", it) }
+                try {
+                    conversationRepository.markConversationRead(conversationId)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    Log.e(LogTags.RECEIVE, "Mark read failed", error)
+                }
             }
 
             ACTION_MARK_SPAM -> {

@@ -8,6 +8,7 @@ import android.provider.Telephony
 import android.util.Log
 import androidx.annotation.VisibleForTesting
 import com.anttech.smsapp.sms.receive.LogTags
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -79,8 +80,13 @@ class ProviderChangeObserver(
         debounceJob?.cancel()
         debounceJob = scope.launch {
             delay(maxOf(1L, debounceMillis))
-            runCatching { onProviderChanged() }
-                .onFailure { Log.w(LogTags.STORE, "Provider change import failed", it) }
+            try {
+                onProviderChanged()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Log.w(LogTags.STORE, "Provider change import failed", error)
+            }
         }
     }
 

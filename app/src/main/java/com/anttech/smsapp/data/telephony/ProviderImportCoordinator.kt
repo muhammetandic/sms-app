@@ -3,6 +3,7 @@ package com.anttech.smsapp.data.telephony
 import android.util.Log
 import com.anttech.smsapp.data.ProviderImportRepository
 import com.anttech.smsapp.sms.receive.LogTags
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -40,9 +41,14 @@ class ProviderImportCoordinator(
         // ever grow, and the mark stores the highest id an import has processed
         // (not just the highest it kept), so a run with nothing new is a SELECT
         // MAX on the provider and one local read.
-        val providerMax = runCatching { dataSource.queryMaxMessageId() }
-            .onFailure { Log.w(LogTags.STORE, "Provider max-id query failed", it) }
-            .getOrNull()
+        val providerMax = try {
+            dataSource.queryMaxMessageId()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Log.w(LogTags.STORE, "Provider max-id query failed", error)
+            null
+        }
             ?: return@withLock 0
         val watermark = repository.providerImportWatermark() ?: 0L
         if (providerMax <= watermark) {
@@ -52,9 +58,14 @@ class ProviderImportCoordinator(
 
         // Pass the watermark so the provider applies `_id > watermark` against its
         // rowid index — an O(new rows) scan instead of O(total history).
-        val messages = runCatching { dataSource.queryAllMessages(afterId = watermark) }
-            .onFailure { Log.w(LogTags.STORE, "Provider import query failed", it) }
-            .getOrDefault(emptyList())
+        val messages = try {
+            dataSource.queryAllMessages(afterId = watermark)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Log.w(LogTags.STORE, "Provider import query failed", error)
+            emptyList()
+        }
 
         if (messages.isEmpty()) return@withLock 0
 
