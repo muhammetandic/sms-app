@@ -1,0 +1,76 @@
+name: Build Release APK
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version tag (e.g., v1.0.0)'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+          cache: 'gradle'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          api-level: 37
+          ndk-version: r27b
+          cmdline-tools-version: 'latest'
+
+      - name: Decode Keystore
+        if: ${{ secrets.SMS_STORE_FILE != '' }}
+        run: |
+          echo "${{ secrets.SMS_STORE_FILE }}" | base64 -d > keystore.jks
+          echo "SMS_STORE_FILE=keystore.jks" >> $GITHUB_ENV
+          echo "SMS_STORE_PASSWORD=${{ secrets.SMS_STORE_PASSWORD }}" >> $GITHUB_ENV
+          echo "SMS_KEY_ALIAS=${{ secrets.SMS_KEY_ALIAS }}" >> $GITHUB_ENV
+          echo "SMS_KEY_PASSWORD=${{ secrets.SMS_KEY_PASSWORD }}" >> $GITHUB_ENV
+
+      - name: Grant execute permission to gradlew
+        run: chmod +x ./gradlew
+
+      - name: Build Release APK
+        run: |
+          ./gradlew :app:assembleRelease \
+            -PSMS_STORE_FILE="${{ env.SMS_STORE_FILE }}" \
+            -PSMS_STORE_PASSWORD="${{ env.SMS_STORE_PASSWORD }}" \
+            -PSMS_KEY_ALIAS="${{ env.SMS_KEY_ALIAS }}" \
+            -PSMS_KEY_PASSWORD="${{ env.SMS_KEY_PASSWORD }}"
+        env:
+          JAVA_HOME: /opt/hostedtoolcache/jdk/21.0.13/x64
+
+      - name: Upload Release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-release
+          path: app/build/outputs/apk/release/app-release.apk
+          retention-days: 30
+
+      - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: app/build/outputs/apk/release/app-release.apk
+          generate_release_notes: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
