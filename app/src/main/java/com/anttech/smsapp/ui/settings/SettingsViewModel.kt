@@ -9,7 +9,6 @@ import androidx.lifecycle.viewModelScope
 import com.anttech.smsapp.data.DataGraph
 import com.anttech.smsapp.notify.NotificationActionPreferences
 import com.anttech.smsapp.notify.NotificationActionReceiver
-import com.anttech.smsapp.sms.block.BlockedSenders
 import com.anttech.smsapp.sms.send.SmsSubscription
 import com.anttech.smsapp.sms.send.SmsSubscriptionSettings
 import com.anttech.smsapp.sms.send.activeSmsSubscriptions
@@ -79,9 +78,10 @@ class SettingsViewModel(
 ) : ViewModel() {
 
     private val appContext = context.applicationContext
+    private val dataGraph = DataGraph.get(appContext)
     private val subscriptionSettings = SmsSubscriptionSettings(appContext)
     private val notificationActions = NotificationActionPreferences(appContext)
-    private val blockedSenders = BlockedSenders(appContext)
+    private val blockedSenders = dataGraph.blockedSenders
 
     private val versionName = readVersionName()
     private val subscriptions = activeSmsSubscriptions(appContext)

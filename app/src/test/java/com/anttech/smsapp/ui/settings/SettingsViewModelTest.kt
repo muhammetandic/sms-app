@@ -2,9 +2,9 @@ package com.anttech.smsapp.ui.settings
 
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
+import com.anttech.smsapp.data.DataGraph
 import com.anttech.smsapp.notify.NotificationActionPreferences
 import com.anttech.smsapp.notify.NotificationActionReceiver
-import com.anttech.smsapp.sms.block.BlockedSenders
 import com.anttech.smsapp.sms.send.SmsSubscriptionSettings
 import com.anttech.smsapp.sync.SyncOutcome
 import com.anttech.smsapp.sync.SyncSettings
@@ -75,16 +75,17 @@ class SettingsViewModelTest {
     fun `blocking a sender persists and unblocking clears it`() =
         runTest(mainDispatcherRule.testDispatcher) {
             val model = viewModel()
+            val blockedSenders = DataGraph.get(context).blockedSenders
 
             model.block("+15551234567")
 
             val blocked = model.uiState.first { it.blockedSenders.isNotEmpty() }.blockedSenders
-            assertTrue(BlockedSenders(context).isBlocked("+15551234567"))
+            assertTrue(blockedSenders.isBlocked("+15551234567"))
 
             model.unblock(blocked.first())
 
             assertTrue(model.uiState.first { it.blockedSenders.isEmpty() }.blockedSenders.isEmpty())
-            assertFalse(BlockedSenders(context).isBlocked("+15551234567"))
+            assertFalse(blockedSenders.isBlocked("+15551234567"))
         }
 
     @Test

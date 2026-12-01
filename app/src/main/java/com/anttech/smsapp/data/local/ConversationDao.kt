@@ -66,7 +66,11 @@ interface ConversationDao {
     fun observeConversations(): Flow<List<ConversationSummary>>
 
     /** The spam folder: the same rows, minus the inbox. */
-    @Query("$SNIPPET_QUERY WHERE c.is_spam = 1 ORDER BY c.last_message_at DESC")
+    @Query(
+        "$SNIPPET_QUERY WHERE c.is_spam = 1 " +
+            "AND EXISTS (SELECT 1 FROM messages m2 WHERE m2.conversation_id = c.id) " +
+            "ORDER BY c.last_message_at DESC"
+    )
     fun observeSpamConversations(): Flow<List<ConversationSummary>>
 
     /**
@@ -74,7 +78,11 @@ interface ConversationDao {
      * mail. Spam wins over archive, so a conversation moved to spam never shows
      * in both folders.
      */
-    @Query("$SNIPPET_QUERY WHERE c.is_spam = 0 AND c.is_archived = 1 ORDER BY c.last_message_at DESC")
+    @Query(
+        "$SNIPPET_QUERY WHERE c.is_spam = 0 AND c.is_archived = 1 " +
+            "AND EXISTS (SELECT 1 FROM messages m2 WHERE m2.conversation_id = c.id) " +
+            "ORDER BY c.last_message_at DESC"
+    )
     fun observeArchivedConversations(): Flow<List<ConversationSummary>>
 
     @Query("SELECT * FROM conversations WHERE id = :id")

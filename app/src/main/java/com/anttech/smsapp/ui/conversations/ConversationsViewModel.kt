@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.ZoneId
+import java.util.Locale
 
 /**
  * State for the conversation list.
@@ -85,10 +86,12 @@ class ConversationsViewModel(
         resolvedNames,
     ) { summaries, roleIsHeld, names ->
         // One zone for the whole list; see [TimeFormat.defaultZone].
+        // One locale for the whole list; see [TimeFormat.defaultLocale].
         val zone = TimeFormat.defaultZone()
+        val locale = TimeFormat.defaultLocale()
         ConversationsUiState(
             conversations = summaries.map { summary ->
-                summary.toRow(names[summary.addressKey], zone)
+                summary.toRow(names[summary.addressKey], zone, locale)
             },
             isLoading = false,
             isReadOnly = !roleIsHeld,
@@ -190,12 +193,12 @@ class ConversationsViewModel(
         viewModelScope.launch { repository.setConversationsSpam(ids, isSpam = false) }
     }
 
-    private fun ConversationSummary.toRow(resolvedName: String?, zone: ZoneId) = ConversationRow(
+    private fun ConversationSummary.toRow(resolvedName: String?, zone: ZoneId, locale: Locale) = ConversationRow(
         id = id,
         address = displayAddress.ifBlank { addressKey },
         displayName = resolvedName,
         snippet = snippet.orEmpty(),
-        timestampLabel = TimeFormat.conversationTimestamp(lastMessageAt, yesterdayLabel = yesterdayLabel, zone = zone),
+        timestampLabel = TimeFormat.conversationTimestamp(lastMessageAt, yesterdayLabel = yesterdayLabel, zone = zone, locale = locale),
         unreadCount = unreadCount,
         isPinned = isPinned,
         isMuted = isMuted,

@@ -41,6 +41,7 @@ class ProviderChangeObserver(
     private val resolver: ContentResolver = context.applicationContext.contentResolver
 
     private var debounceJob: Job? = null
+    private val lock = Any()
 
     private val observer = object : ContentObserver(null) {
         override fun onChange(selfChange: Boolean, uri: Uri?) {
@@ -70,22 +71,28 @@ class ProviderChangeObserver(
     /** Unregisters so a restarted process does not double-observe. */
     fun stop() {
         resolver.unregisterContentObserver(observer)
-        debounceJob?.cancel()
-        debounceJob = null
+        synchronized(lock) {
+            debounceJob?.cancel()
+            debounceJob = null
+        }
     }
 
     private fun scheduleImport() {
         // Debounce: coalesce a burst of row writes into one import, and reset
         // the clock on each new write so the import waits for the burst to end.
-        debounceJob?.cancel()
-        debounceJob = scope.launch {
-            delay(maxOf(1L, debounceMillis))
-            try {
-                onProviderChanged()
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                Log.w(LogTags.STORE, "Provider change import failed", error)
+        // Guarded by a lock because ContentObserver.onChange is delivered on
+        // arbitrary Binder threads; concurrent callbacks must not leak uncancelled jobs.
+        synchronized(lock) {
+            debounceJob?.cancel()
+            debounceJob = scope.launch {
+                delay(maxOf(1L, debounceMillis))
+                try {
+                    onProviderChanged()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    Log.w(LogTags.STORE, "Provider change import failed", error)
+                }
             }
         }
     }

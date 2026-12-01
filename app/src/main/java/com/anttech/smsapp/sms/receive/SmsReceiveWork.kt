@@ -95,7 +95,12 @@ class SmsReceiveWork(
 
         private fun readParts(file: File): List<SmsPart> =
             DataInputStream(FileInputStream(file)).use { input ->
-                List(input.readInt()) {
+                val count = input.readInt()
+                // A corrupt queue file with a huge or negative integer would throw
+                // OutOfMemoryError or NegativeArraySizeException when allocating the
+                // list. Cap at a realistic maximum (20 parts) and reject negative.
+                require(count in 1..20) { "Invalid part count in queue file: $count" }
+                List(count) {
                     SmsPart(
                         originatingAddress = input.readUTF(),
                         messageBody = input.readUTF(),

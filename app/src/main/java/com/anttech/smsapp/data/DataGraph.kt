@@ -7,6 +7,7 @@ import com.anttech.smsapp.data.local.SmsDatabase
 import com.anttech.smsapp.data.telephony.PlatformTelephonyMessageWriter
 import com.anttech.smsapp.data.telephony.ProviderImportCoordinator
 import com.anttech.smsapp.data.telephony.TelephonySmsDataSource
+import com.anttech.smsapp.sms.block.BlockedSenders
 import com.anttech.smsapp.sms.role.SmsRoleManager
 import com.anttech.smsapp.sync.GoogleAccessTokenProvider
 import com.anttech.smsapp.sync.HttpDriveClient
@@ -59,6 +60,13 @@ class DataGraph private constructor(
      * one cache instead of each building its own and re-querying the provider.
      */
     val contactNames: ContactNameResolver = ContactNameResolver(context)
+
+    /**
+     * Shared blocked-senders list so adding a number from one surface (e.g.
+     * the phone-actions sheet) is immediately visible to the settings screen
+     * and the receive path without reloading.
+     */
+    val blockedSenders: BlockedSenders = BlockedSenders(context)
 
     /**
      * Backfills messages the provider already holds.

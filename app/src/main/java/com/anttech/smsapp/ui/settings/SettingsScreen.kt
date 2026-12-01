@@ -373,7 +373,7 @@ fun SettingsScreen(
                                 Text(
                                     text = stringResource(
                                         R.string.settings_sync_last,
-                                        TimeFormat.messageTimestamp(syncedAt),
+                                        TimeFormat.messageTimestamp(syncedAt, locale = TimeFormat.defaultLocale()),
                                     ),
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,

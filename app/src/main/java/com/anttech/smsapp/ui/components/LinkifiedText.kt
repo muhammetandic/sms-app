@@ -34,7 +34,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.anttech.smsapp.R
-import com.anttech.smsapp.sms.block.BlockedSenders
+import com.anttech.smsapp.data.DataGraph
 import java.util.regex.Pattern
 import kotlin.math.abs
 
@@ -71,7 +71,7 @@ fun LinkifiedText(
                 if (href.startsWith("tel:")) {
                     tappedNumber = href.removePrefix("tel:")
                 } else {
-                    uriHandler.openUri(href)
+                    runCatching { uriHandler.openUri(href) }
                 }
             }
         },
@@ -126,6 +126,7 @@ private fun PhoneActionsSheet(
 ) {
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
+    val blockedSenders = DataGraph.get(context).blockedSenders
     var contactName by remember(number) { mutableStateOf<String?>(null) }
     LaunchedEffect(number, resolveContactName) {
         contactName = resolveContactName?.invoke(number)
@@ -152,7 +153,7 @@ private fun PhoneActionsSheet(
                 headlineContent = { Text(stringResource(R.string.phone_action_call)) },
                 modifier = Modifier.fillMaxWidth().clickable {
                     onDismiss()
-                    uriHandler.openUri("tel:$number")
+                    runCatching { uriHandler.openUri("tel:$number") }
                 },
             )
             if (contactName == null) {
@@ -173,7 +174,7 @@ private fun PhoneActionsSheet(
                 headlineContent = { Text(stringResource(R.string.phone_action_block)) },
                 modifier = Modifier.fillMaxWidth().clickable {
                     onDismiss()
-                    BlockedSenders(context).add(number)
+                    blockedSenders.add(number)
                 },
             )
         }

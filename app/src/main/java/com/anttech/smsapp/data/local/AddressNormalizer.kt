@@ -15,6 +15,14 @@ object AddressNormalizer {
         if (trimmed.isEmpty()) return ""
 
         val hasPlus = trimmed.startsWith("+")
+        val hasLetter = trimmed.any { it.isLetter() }
+        // Alphanumeric sender IDs (e.g. "BANK-123", "SHOP-123") contain letters.
+        // They must not be stripped to digits only, otherwise unrelated senders
+        // like "BANK-123" and "SHOP-123" would both become "123" and collide.
+        if (hasLetter) {
+            return trimmed.lowercase()
+        }
+
         val digits = buildString {
             for (character in trimmed) {
                 if (character.isDigit()) append(character)
@@ -30,9 +38,7 @@ object AddressNormalizer {
      * and no `+`, so they fall back to a trimmed, lowercased form.
      */
     fun conversationKey(raw: String): String {
-        val normalized = normalize(raw)
-        if (normalized.isNotEmpty()) return normalized
-        return raw.trim().lowercase()
+        return normalize(raw)
     }
 
     /**
@@ -43,7 +49,7 @@ object AddressNormalizer {
      * the order a contact list happens to list them in is irrelevant to identity.
      */
     fun groupKey(members: List<String>): String {
-        val normalized = members.map { conversationKey(it) }.sorted()
+        val normalized = members.map { conversationKey(it) }.distinct().sorted()
         return normalized.joinToString(separator = "+")
     }
 

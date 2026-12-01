@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.ZoneId
+import java.util.Locale
 
 data class DraftsUiState(
     val conversations: List<ConversationRow> = emptyList(),
@@ -45,9 +46,11 @@ class DraftsViewModel(
         resolvedNames,
     ) { drafts, names ->
         // One zone for the whole folder; see [TimeFormat.defaultZone].
+        // One locale for the whole folder; see [TimeFormat.defaultLocale].
         val zone = TimeFormat.defaultZone()
+        val locale = TimeFormat.defaultLocale()
         DraftsUiState(
-            conversations = drafts.map { it.toRow(names[it.addressKey], zone) },
+            conversations = drafts.map { it.toRow(names[it.addressKey], zone, locale) },
             isLoading = false,
         )
         // Row building formats a timestamp per draft; keep it off the main thread
@@ -72,12 +75,12 @@ class DraftsViewModel(
         viewModelScope.launch { repository.deleteDraft(draftId) }
     }
 
-    private fun DraftConversationSummary.toRow(name: String?, zone: ZoneId) = ConversationRow(
+    private fun DraftConversationSummary.toRow(name: String?, zone: ZoneId, locale: Locale) = ConversationRow(
         id = draftId,
         address = displayAddress.ifBlank { addressKey },
         displayName = name,
         snippet = body,
-        timestampLabel = TimeFormat.conversationTimestamp(lastMessageAt, yesterdayLabel = yesterdayLabel, zone = zone),
+        timestampLabel = TimeFormat.conversationTimestamp(lastMessageAt, yesterdayLabel = yesterdayLabel, zone = zone, locale = locale),
         unreadCount = 0,
     )
 

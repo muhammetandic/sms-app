@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.ZoneId
+import java.util.Locale
 
 /**
  * The archive: conversations the user hid from the inbox without
@@ -52,9 +53,11 @@ class ArchiveViewModel(
         resolvedNames,
     ) { summaries, names ->
         // One zone for the whole folder; see [TimeFormat.defaultZone].
+        // One locale for the whole folder; see [TimeFormat.defaultLocale].
         val zone = TimeFormat.defaultZone()
+        val locale = TimeFormat.defaultLocale()
         FolderUiState(
-            conversations = summaries.map { summary -> summary.toArchiveRow(names[summary.addressKey], zone) },
+            conversations = summaries.map { summary -> summary.toArchiveRow(names[summary.addressKey], zone, locale) },
             isLoading = false,
         )
         // Row building formats a timestamp per conversation; keep it off
@@ -106,12 +109,12 @@ class ArchiveViewModel(
         viewModelScope.launch { repository.deleteConversations(ids) }
     }
 
-    private fun ConversationSummary.toArchiveRow(resolvedName: String?, zone: ZoneId) = ConversationRow(
+    private fun ConversationSummary.toArchiveRow(resolvedName: String?, zone: ZoneId, locale: Locale) = ConversationRow(
         id = id,
         address = displayAddress.ifBlank { addressKey },
         displayName = resolvedName,
         snippet = snippet.orEmpty(),
-        timestampLabel = TimeFormat.conversationTimestamp(lastMessageAt, yesterdayLabel = yesterdayLabel, zone = zone),
+        timestampLabel = TimeFormat.conversationTimestamp(lastMessageAt, yesterdayLabel = yesterdayLabel, zone = zone, locale = locale),
         // Archiving leaves the unread count in place, so a row that
         // reaches this screen may still carry the badge it earned
         // before it was hidden.

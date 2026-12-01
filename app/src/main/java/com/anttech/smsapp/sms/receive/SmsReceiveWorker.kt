@@ -29,7 +29,12 @@ object SmsReceiveWorker {
         // every message this app receives, whichever folder it lands in here.
         // A refused write (role lost while the broadcast was in flight) leaves
         // the local copy alone rather than dropping the message.
-        graph.messageRepository.mirrorInboundToProvider(rowId, message)
+        // Only mirror when the row was newly inserted; a duplicate or retried
+        // message already has a provider id (or the role was lost and we must
+        // not double-write).
+        if (record.inserted) {
+            graph.messageRepository.mirrorInboundToProvider(rowId, message)
+        }
 
         val conversationId = graph.conversationRepository.conversationIdFor(message.address)
         if (conversationId != null) {

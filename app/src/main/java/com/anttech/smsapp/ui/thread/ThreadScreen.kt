@@ -436,6 +436,7 @@ private fun MessageList(
     // keeps it off the recomposition path.
     val rows = remember(messages, todayLabel, yesterdayLabel) {
         val zone = TimeFormat.defaultZone()
+        val locale = TimeFormat.defaultLocale()
         buildList {
             var previousSentAt: Long? = null
             messages.forEach { bubble ->
@@ -447,6 +448,7 @@ private fun MessageList(
                         todayLabel = todayLabel,
                         yesterdayLabel = yesterdayLabel,
                         zone = zone,
+                        locale = locale,
                     )
                     add(ThreadRow.Separator(key = "sep_${bubble.sentAt}", label = label))
                 }
@@ -706,7 +708,7 @@ private fun MessageBubbleSheet(
 
             DetailRow(sentLabel, bubble.timestampLabel)
             bubble.deliveredAt?.let {
-                DetailRow(deliveredLabel, TimeFormat.messageTimestamp(it))
+                DetailRow(deliveredLabel, TimeFormat.messageTimestamp(it, locale = TimeFormat.defaultLocale()))
             }
             if (bubble.partCount > 1) {
                 DetailRow(partsTitle, partsLabel)

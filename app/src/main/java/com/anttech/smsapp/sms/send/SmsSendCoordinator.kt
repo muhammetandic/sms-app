@@ -201,50 +201,48 @@ class SmsSendCoordinator(
                     // that reportedly sent it.
                     DataGraph.get(appContext).messageRepository
                         .updateOutgoingDelivery(rowId, System.currentTimeMillis())
+                    trackers.discard(rowId)
                 }
             }
         }
     }
 
-    private fun resolveFromFirstReport(rowId: Long, code: Int) {
-        scope.launch {
-            val repository = DataGraph.get(appContext).messageRepository
-            val result = ResultCode.fromPlatformCode(code)
-            if (result.isFailure) {
-                repository.failOutgoing(rowId, code)
+    private suspend fun resolveFromFirstReport(rowId: Long, code: Int) {
+        val repository = DataGraph.get(appContext).messageRepository
+        val result = ResultCode.fromPlatformCode(code)
+        if (result.isFailure) {
+            repository.failOutgoing(rowId, code)
+            notifySendFailed(repository, rowId)
+        } else {
+            repository.markOutgoingSent(rowId)
+        }
+        trackers.discard(rowId)
+    }
+
+    private suspend fun persist(rowId: Long, outcome: SendOutcome) {
+        val repository = DataGraph.get(appContext).messageRepository
+        when {
+            outcome.isSuccess && outcome.code == ResultCode.DELIVERED ->
+                // The delivery report is the only honest moment to time a
+                // DELIVERED status, so the timestamp is captured here rather
+                // than on a later read.
+                repository.updateOutgoingDelivery(rowId, System.currentTimeMillis())
+
+            // A delivery callback may persist first; only promote a row
+            // that is still SENDING so a delayed sent result cannot downgrade it.
+            outcome.isSuccess -> repository.markOutgoingSent(rowId)
+            // Keep the platform code behind the failure so the thread can
+            // name it instead of only showing "failed".
+            else -> {
+                repository.updateOutgoingError(rowId, outcome.code.platformCode)
                 notifySendFailed(repository, rowId)
-            } else {
-                repository.markOutgoingSent(rowId)
             }
         }
-    }
-
-    private fun persist(rowId: Long, outcome: SendOutcome) {
-        scope.launch {
-            val repository = DataGraph.get(appContext).messageRepository
-            when {
-                outcome.isSuccess && outcome.code == ResultCode.DELIVERED ->
-                    // The delivery report is the only honest moment to time a
-                    // DELIVERED status, so the timestamp is captured here rather
-                    // than on a later read.
-                    repository.updateOutgoingDelivery(rowId, System.currentTimeMillis())
-
-                // A delivery callback may persist first; only promote a row
-                // that is still SENDING so a delayed sent result cannot downgrade it.
-                outcome.isSuccess -> repository.markOutgoingSent(rowId)
-                // Keep the platform code behind the failure so the thread can
-                // name it instead of only showing "failed".
-                else -> {
-                    repository.updateOutgoingError(rowId, outcome.code.platformCode)
-                    notifySendFailed(repository, rowId)
-                }
-            }
-            // The tracker is single-use. Keeping resolved ones would grow the
-            // process-wide map for the life of the app, one entry per send. A
-            // later delivery report takes the no-tracker path; the DAO guards a
-            // FAILED row from being revived there.
-            trackers.discard(rowId)
-        }
+        // The tracker is single-use. Keeping resolved ones would grow the
+        // process-wide map for the life of the app, one entry per send. A
+        // later delivery report takes the no-tracker path; the DAO guards a
+        // FAILED row from being revived there.
+        trackers.discard(rowId)
     }
 
     /**

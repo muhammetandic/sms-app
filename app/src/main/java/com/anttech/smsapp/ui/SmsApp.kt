@@ -28,6 +28,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import com.anttech.smsapp.R
 import com.anttech.smsapp.data.DataGraph
@@ -369,14 +370,17 @@ private fun SmsNavHost(
                 ActivityResultContracts.PickContact(),
             ) { uri ->
                 uri ?: return@rememberLauncherForActivityResult
-                val number = queryContactPhoneNumber(context.contentResolver, uri)
-                    ?: return@rememberLauncherForActivityResult
                 // The picker only hands back the number; look the name up so the
                 // field shows the contact rather than the raw digits. Anything
                 // already typed is committed first so it is not dropped.
-                navigationScope.launch {
-                    viewModel.commitRecipientInput()
-                    viewModel.addRecipient(number, contactNames.displayName(number))
+                // Contact query runs on IO to avoid main-thread jank.
+                navigationScope.launch(Dispatchers.IO) {
+                    val number = queryContactPhoneNumber(context.contentResolver, uri)
+                        ?: return@launch
+                    navigationScope.launch {
+                        viewModel.commitRecipientInput()
+                        viewModel.addRecipient(number, contactNames.displayName(number))
+                    }
                 }
             }
             ComposeRoute(

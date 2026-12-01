@@ -21,11 +21,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.ZoneId
+import java.util.Locale
 
 data class ThreadUiState(
     val messages: List<MessageBubble> = emptyList(),
@@ -100,8 +102,11 @@ class ThreadViewModel(
     private val bubbles: Flow<List<MessageBubble>> = messages.map { stored ->
         // One zone for the batch: resolving it per message would copy the
         // default TimeZone a message at a time on a long thread.
+        // One locale for the batch: resolving it per message would ignore a
+        // system language change between emissions.
         val zone = TimeFormat.defaultZone()
-        stored.map { it.toBubble(zone) }
+        val locale = TimeFormat.defaultLocale()
+        stored.map { it.toBubble(zone, locale) }
     }
 
     val uiState: StateFlow<ThreadUiState> = combine(
@@ -142,6 +147,19 @@ class ThreadViewModel(
             // The store is the source of truth, so a notification left on screen
             // would contradict what the app now shows; dismiss it either way.
             cancelNotification()
+        }
+        // If a new message arrives while the thread is open, mark it read and
+        // cancel the notification immediately so the unread badge and alert do
+        // not persist until the user leaves and re-enters.
+        viewModelScope.launch {
+            repository.observeMessages(conversationId)
+                .drop(1) // skip the initial emission that init already handled
+                .collect { messages ->
+                    if (messages.isNotEmpty()) {
+                        conversationRepository.markConversationRead(conversationId)
+                        cancelNotification()
+                    }
+                }
         }
     }
 
@@ -241,10 +259,10 @@ class ThreadViewModel(
         viewModelScope.launch { repository.deleteMessage(messageId) }
     }
 
-    private fun MessageEntity.toBubble(zone: ZoneId) = MessageBubble(
+    private fun MessageEntity.toBubble(zone: ZoneId, locale: Locale) = MessageBubble(
         id = id,
         body = body,
-        timestampLabel = TimeFormat.messageTimestamp(sentAt, zone = zone),
+        timestampLabel = TimeFormat.messageTimestamp(sentAt, zone = zone, locale = locale),
         isOutgoing = direction == MessageDirection.OUTGOING,
         status = status,
         sentAt = sentAt,

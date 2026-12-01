@@ -203,15 +203,23 @@ class ComposeViewModel(
             mutableState.update { it.copy(isSending = true, error = null) }
             try {
                 // A SENDTO can name several recipients; SMS has no group form,
-                // so each gets its own message. Report a failure if any leg
-                // failed, but still finish: the successfully-sent legs must not
-                // be retried as a draft.
-                var anyFailed = false
+                // so each gets its own message. Track only failed recipients so
+                // a retry does not re-send to recipients that already succeeded.
+                val failedRecipients = mutableListOf<String>()
                 for (destination in SendValidator.recipients(recipient)) {
-                    if (send(destination, body).state == SendState.FAILED) anyFailed = true
+                    if (send(destination, body).state == SendState.FAILED) {
+                        failedRecipients.add(destination)
+                    }
                 }
-                if (anyFailed) {
-                    mutableState.update { it.copy(error = ComposeError.SendFailed) }
+                if (failedRecipients.isNotEmpty()) {
+                    // Replace recipient list with only the failed ones so a
+                    // subsequent Send tap retries just those.
+                    mutableState.update {
+                        it.copy(
+                            error = ComposeError.SendFailed,
+                            recipient = failedRecipients.joinToString(", "),
+                        )
+                    }
                 } else {
                     // Returning to the caller is the expected end state for a
                     // SENDTO request; leaving the screen up looks like a hang.

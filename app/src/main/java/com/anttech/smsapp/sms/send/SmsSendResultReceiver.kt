@@ -6,6 +6,11 @@ import android.content.Context
 import android.content.Intent
 import android.util.Log
 import com.anttech.smsapp.sms.receive.LogTags
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 /**
  * Receives per-part send results and delivery reports for outgoing messages.
@@ -34,17 +39,34 @@ class SmsSendResultReceiver : BroadcastReceiver() {
         }
 
         val coordinator = SendGraph.coordinator(appContext)
-        when (kind) {
-            KIND_SENT -> {
-                val partIndex = intent.getIntExtra(EXTRA_PART_INDEX, 0)
-                val code = resultCode
-                Log.d(LogTags.SEND, "Part $partIndex of row $rowId reported code $code")
-                coordinator.onPartResult(token, rowId, partIndex, code)
-            }
+        // The coordinator routes results through a Mutex and launches suspend
+        // persistence work. Without goAsync the broadcast returns immediately and
+        // the process can be frozen or killed before the DB write or failure
+        // notification executes. Robolectric does not implement goAsync, so it
+        // is guarded with runCatching like NotificationActionReceiver.
+        val pending = runCatching { goAsync() }.getOrNull()
 
-            KIND_DELIVERED -> {
-                Log.d(LogTags.SEND, "Row $rowId reported delivery")
-                coordinator.onDelivered(token, rowId)
+        scope.launch {
+            try {
+                when (kind) {
+                    KIND_SENT -> {
+                        val partIndex = intent.getIntExtra(EXTRA_PART_INDEX, 0)
+                        val code = resultCode
+                        Log.d(LogTags.SEND, "Part $partIndex of row $rowId reported code $code")
+                        coordinator.onPartResult(token, rowId, partIndex, code)
+                    }
+
+                    KIND_DELIVERED -> {
+                        Log.d(LogTags.SEND, "Row $rowId reported delivery")
+                        coordinator.onDelivered(token, rowId)
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Log.e(LogTags.SEND, "Failed to handle send result $kind for row $rowId", error)
+            } finally {
+                pending?.finish()
             }
         }
     }
@@ -57,6 +79,13 @@ class SmsSendResultReceiver : BroadcastReceiver() {
 
         const val KIND_SENT = "sent"
         const val KIND_DELIVERED = "delivered"
+
+        /**
+         * Process-wide, mirroring [com.anttech.smsapp.sms.receive.SmsReceiveWorker]:
+         * a broadcast can arrive while the process is being torn down, and a
+         * fresh scope per callback would be cancelled with it.
+         */
+        private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
         fun sentIntent(context: Context, token: Long, rowId: Long, partIndex: Int): Intent =
             Intent(context, SmsSendResultReceiver::class.java)

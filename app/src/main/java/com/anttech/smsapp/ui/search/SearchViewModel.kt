@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
+import java.util.Locale
 
 /** One row the search returned, whether it matched by body or by name. */
 data class SearchResult(
@@ -89,7 +90,9 @@ class SearchViewModel(
     /** Body matches first; then conversations whose name alone matched. */
     private suspend fun buildResults(query: String, hits: List<MessageSearchHit>): List<SearchResult> {
         // One zone for every timestamp in the batch; see [TimeFormat.defaultZone].
+        // One locale for every timestamp in the batch; see [TimeFormat.defaultLocale].
         val zone = TimeFormat.defaultZone()
+        val locale = TimeFormat.defaultLocale()
 
         // A name is a provider lookup on the first address and a cache hit after
         // that, but one address can back several matched messages and the scan
@@ -111,7 +114,7 @@ class SearchViewModel(
                 title = titleOf(hit.displayAddress),
                 address = hit.displayAddress,
                 snippet = hit.body,
-                timestampLabel = TimeFormat.conversationTimestamp(hit.sentAt, yesterdayLabel = yesterdayLabel, zone = zone),
+                timestampLabel = TimeFormat.conversationTimestamp(hit.sentAt, yesterdayLabel = yesterdayLabel, zone = zone, locale = locale),
                 sentAt = hit.sentAt,
                 messageId = hit.messageId,
             )
@@ -131,7 +134,7 @@ class SearchViewModel(
                     title = title,
                     address = conversation.displayAddress,
                     snippet = conversation.snippet.orEmpty(),
-                    timestampLabel = TimeFormat.conversationTimestamp(conversation.lastMessageAt, yesterdayLabel = yesterdayLabel, zone = zone),
+                    timestampLabel = TimeFormat.conversationTimestamp(conversation.lastMessageAt, yesterdayLabel = yesterdayLabel, zone = zone, locale = locale),
                     sentAt = conversation.lastMessageAt,
                     messageId = null,
                 )
