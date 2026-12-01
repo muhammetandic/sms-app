@@ -38,13 +38,19 @@ jobs:
           cmdline-tools-version: 'latest'
 
       - name: Decode Keystore
-        if: ${{ secrets.SMS_STORE_FILE != '' }}
+        env:
+          SMS_STORE_FILE_B64: ${{ secrets.SMS_STORE_FILE }}
+          SMS_STORE_PASSWORD_VAL: ${{ secrets.SMS_STORE_PASSWORD }}
+          SMS_KEY_ALIAS_VAL: ${{ secrets.SMS_KEY_ALIAS }}
+          SMS_KEY_PASSWORD_VAL: ${{ secrets.SMS_KEY_PASSWORD }}
         run: |
-          printf '%s' "${{ secrets.SMS_STORE_FILE }}" | tr -d '[:space:]' | base64 -d > "${{ github.workspace }}/keystore.jks"
-          echo "SMS_STORE_FILE=${{ github.workspace }}/keystore.jks" >> "$GITHUB_ENV"
-          echo "SMS_STORE_PASSWORD=${{ secrets.SMS_STORE_PASSWORD }}" >> "$GITHUB_ENV"
-          echo "SMS_KEY_ALIAS=${{ secrets.SMS_KEY_ALIAS }}" >> "$GITHUB_ENV"
-          echo "SMS_KEY_PASSWORD=${{ secrets.SMS_KEY_PASSWORD }}" >> "$GITHUB_ENV"
+          if [ -n "$SMS_STORE_FILE_B64" ]; then
+            printf '%s' "$SMS_STORE_FILE_B64" | tr -d '[:space:]' | base64 -d > "${{ github.workspace }}/keystore.jks"
+            echo "SMS_STORE_FILE=${{ github.workspace }}/keystore.jks" >> "$GITHUB_ENV"
+            echo "SMS_STORE_PASSWORD=$SMS_STORE_PASSWORD_VAL" >> "$GITHUB_ENV"
+            echo "SMS_KEY_ALIAS=$SMS_KEY_ALIAS_VAL" >> "$GITHUB_ENV"
+            echo "SMS_KEY_PASSWORD=$SMS_KEY_PASSWORD_VAL" >> "$GITHUB_ENV"
+          fi
 
       - name: Grant execute permission to gradlew
         run: chmod +x ./gradlew
