@@ -110,3 +110,7 @@ Not covered by unit tests: anything touching `SmsManager` or the Telephony provi
 ![MIT License](https://img.shields.io/badge/license-MIT-blue.svg)
 
 MIT — see [LICENSE](LICENSE). © 2026 Muhammet Andiç
+
+## Privacy
+
+See [PRIVACY_POLICY.md](PRIVACY_POLICY.md) for the app's data access, local storage, and optional Google Drive backup practices.

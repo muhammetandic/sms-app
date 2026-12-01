@@ -173,6 +173,7 @@
     <string name="settings_set_default">Varsayılan SMS uygulaması olarak ayarla</string>
     <string name="settings_about">Hakkında</string>
     <string name="settings_version">Sürüm</string>
+    <string name="settings_privacy_policy">Gizlilik politikası</string>
 
     <string name="settings_sim">SIM</string>
     <string name="settings_sim_body">Yeni mesajların hangi SIM\'den gönderileceğini seçin.</string>

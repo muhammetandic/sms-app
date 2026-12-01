@@ -180,6 +180,7 @@
     <string name="settings_set_default">Set as default SMS app</string>
     <string name="settings_about">About</string>
     <string name="settings_version">Version</string>
+    <string name="settings_privacy_policy">Privacy policy</string>
 
     <string name="settings_sim">SIM</string>
     <string name="settings_sim_body">Choose which SIM new messages are sent on.</string>
