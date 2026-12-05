@@ -2,13 +2,15 @@
 
 Android SMS app. Kotlin + Jetpack Compose, `minSdk 30` (Android 11), `compileSdk`/`targetSdk` 37.
 
-Sideloaded, not distributed through Play. SMS with dual-SIM send choice, a block list, a drafts screen, and a settings screen. No backend; optional cross-device backup through the user's own Google Drive, which is off until it is set up and switched on.
+Sideloaded, not distributed through Play. SMS with dual-SIM send choice, conversation search, archive and spam, a block list, drafts, and settings. No backend; optional cross-device backup through the user's own Google Drive, which is off until it is set up and switched on.
 
 ## Build
 
 ```bash
+export JAVA_HOME=/home/linuxbrew/.linuxbrew/Cellar/openjdk@21/21.0.13.1/libexec
 ./gradlew :app:assembleDebug
 ./gradlew :app:testDebugUnitTest
+./gradlew :app:lintDebug
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
@@ -16,7 +18,13 @@ Debug builds install as `com.anttech.smsapp.debug` so they can sit alongside a r
 
 ## Toolchain
 
-`JAVA_HOME`, `ANDROID_SDK_ROOT`, and `ANDROID_HOME` are exported from `~/.zshrc`. A JDK 17 is at `/opt/homebrew/opt/openjdk@17`. `local.properties` points at the SDK and is not committed.
+JDK 21 is required. Export it before any Gradle invocation (this machine's path shown below); `~/.zshrc` may point Java elsewhere. `local.properties` points at the Android SDK (`sdk.dir`) and is not committed.
+
+```bash
+export JAVA_HOME=/home/linuxbrew/.linuxbrew/Cellar/openjdk@21/21.0.13.1/libexec
+```
+
+AGP 9.5.3, Gradle 9.9.3, KSP 2.3.14, `minSdk 30`, `compileSdk 37` (`compileSdkMinor 2`), `targetSdk 37`, Java 21. Versions live in `gradle/libs.versions.toml`.
 
 ## Default SMS app
 
@@ -69,6 +77,7 @@ app/src/main/java/com/anttech/smsapp/
   permission/              Runtime permission state
   data/
     DataGraph.kt           Construction of the stores
+    ConversationRepository.kt  Conversation list, archive/spam, drafts
     MessageRepository.kt   Local device-only message store
     ProviderImportRepository.kt  One-time backfill from the provider's history
     local/                 Room entities, DAOs, database, address normalization
@@ -80,7 +89,7 @@ app/src/main/java/com/anttech/smsapp/
     role/                  ROLE_SMS wrapper
     send/                  SMS routing, multi-part send-result aggregation, SIM pick
   sync/                    Optional Drive backup: auth, REST client, payload, merge
-  ui/                      One package per screen, plus theme/ and components/
+  ui/                      Navigation (`SmsApp.kt`, `SmsNavigation.kt`) and one package per screen
 ```
 
 ## Data
@@ -91,7 +100,7 @@ Two independent stores, because they answer different questions.
 
 **Telephony provider (`data/telephony`)** is readable only while the app holds `ROLE_SMS`, and returns an empty list rather than throwing when it does not. Column reads are guarded per column because OEM providers omit columns.
 
-**Role transition** is the sharp edge: both stores are live at once, so losing the role mid-session means the UI's source of truth changes underneath it. Nothing reconciles the two. Phase 3 owns the UX for that — it must degrade to read-only rather than crash.
+**Role transition** is the sharp edge: both stores are live at once, so losing the role mid-session means the UI's source of truth changes underneath it. Nothing reconciles the two. The UI must degrade to read-only rather than crash.
 
 **Backup (`sync/`)** is not a third store: it only ever reads and writes Room, never the provider. It exports messages and merges peers' exports back through the same unique `dedupe_key`, so the merge and the live path cannot diverge on what counts as a duplicate.
 
