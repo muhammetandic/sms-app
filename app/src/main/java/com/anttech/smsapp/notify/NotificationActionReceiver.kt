@@ -94,8 +94,9 @@ class NotificationActionReceiver(
             return
         }
 
-        val repository = DataGraph.get(context).messageRepository
-        val conversationRepository = DataGraph.get(context).conversationRepository
+        val graph = DataGraph.get(context)
+        val repository = graph.messageRepository
+        val conversationRepository = graph.conversationRepository
 
         when (action) {
             ACTION_REPLY -> {
@@ -147,7 +148,7 @@ class NotificationActionReceiver(
                     reply = reply,
                     messageId = messageId,
                     conversationId = conversationId,
-                    displayName = DataGraph.get(context).contactNames.displayName(recipient),
+                    displayName = graph.contactNames.displayName(recipient),
                 )
                 Log.d(LogTags.RECEIVE, "Replied from notification to $recipient")
                 return

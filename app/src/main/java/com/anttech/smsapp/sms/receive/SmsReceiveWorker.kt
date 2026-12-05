@@ -72,7 +72,7 @@ object SmsReceiveWorker {
             conversationId = conversationId,
             // Contact lookup needs the contacts permission, which a role loss
             // revokes; the resolver returns null then and the number stands in.
-            displayName = DataGraph.get(context).contactNames.displayName(message.address),
+            displayName = graph.contactNames.displayName(message.address),
         )
         Log.d(
             LogTags.RECEIVE,

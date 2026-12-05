@@ -54,6 +54,7 @@ class SmsSendCoordinator(
     private val appContext = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    private val messageRepository by lazy { DataGraph.get(appContext).messageRepository }
     private val failureNotifier = OutgoingFailureNotifier(appContext)
 
     private val trackers = ConcurrentTrackers()
@@ -96,7 +97,7 @@ class SmsSendCoordinator(
             SendValidator.Result.Valid -> Unit
         }
 
-        val repository = DataGraph.get(appContext).messageRepository
+        val repository = messageRepository
         val destination = recipient.trim()
         val now = System.currentTimeMillis()
         val rowId = repository.recordOutgoing(destination, body, now, simSlot = transport.subscriptionId())
@@ -175,10 +176,9 @@ class SmsSendCoordinator(
                     // count rebuilds the lost in-memory aggregator. Keep lookup,
                     // registration and callback application under one lock: two
                     // concurrent callbacks must share this same tracker.
-                    val partCount = DataGraph.get(appContext).messageRepository
-                        .messagePartCount(rowId)
+                    val partCount = messageRepository.messagePartCount(rowId)
                     if (partCount == null || partCount <= 0) {
-                        resolveFromFirstReport(rowId, code)
+                        resolveFromFirstReport(messageRepository, rowId, code)
                         return@withLock
                     }
                     tracker = MultipartSendTracker(expectedParts = partCount)
@@ -199,16 +199,18 @@ class SmsSendCoordinator(
                     // A delivery report survived a process death without its
                     // tracker; the row is delivered now regardless of the parts
                     // that reportedly sent it.
-                    DataGraph.get(appContext).messageRepository
-                        .updateOutgoingDelivery(rowId, System.currentTimeMillis())
+                    messageRepository.updateOutgoingDelivery(rowId, System.currentTimeMillis())
                     trackers.discard(rowId)
                 }
             }
         }
     }
 
-    private suspend fun resolveFromFirstReport(rowId: Long, code: Int) {
-        val repository = DataGraph.get(appContext).messageRepository
+    private suspend fun resolveFromFirstReport(
+        repository: MessageRepository,
+        rowId: Long,
+        code: Int,
+    ) {
         val result = ResultCode.fromPlatformCode(code)
         if (result.isFailure) {
             repository.failOutgoing(rowId, code)
@@ -220,7 +222,7 @@ class SmsSendCoordinator(
     }
 
     private suspend fun persist(rowId: Long, outcome: SendOutcome) {
-        val repository = DataGraph.get(appContext).messageRepository
+        val repository = messageRepository
         when {
             outcome.isSuccess && outcome.code == ResultCode.DELIVERED ->
                 // The delivery report is the only honest moment to time a

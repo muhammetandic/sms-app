@@ -45,6 +45,7 @@ class MainActivity : ComponentActivity() {
         val initial = restored ?: intent.toLaunchTarget()?.copy(requestToken = ++nextRequestToken)
         if (initial != null) nextRequestToken = initial.requestToken
         launchTarget = initial
+        val graph = DataGraph.get(this)
 
         // Two startup chores that must not block the first frame. A message can
         // be persisted as SENDING, then have its send result delivered to a dead
@@ -52,7 +53,6 @@ class MainActivity : ComponentActivity() {
         // than showing a permanent spinner. The provider import then backfills
         // history the user expects to see.
         lifecycleScope.launch {
-            val graph = DataGraph.get(this@MainActivity)
             graph.messageRepository.resolveStuckOutgoing()
             graph.providerImport.importIfPossible()
         }
@@ -62,7 +62,7 @@ class MainActivity : ComponentActivity() {
         providerChangeObserver = ProviderChangeObserver(
             context = this,
             onProviderChanged = {
-                DataGraph.get(this@MainActivity).providerImport.importIfPossible()
+                graph.providerImport.importIfPossible()
             },
             scope = providerChangeScope,
         ).also { it.start() }
