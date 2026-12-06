@@ -86,6 +86,14 @@
     <string name="notification_send_failed_title_generic">Mesaj gönderilemedi</string>
     <string name="notification_send_failed_text">Konuşmayı açıp yeniden deneyin.</string>
 
+    <string name="notification_unread_badge_channel_name">Okunmamış mesajlar</string>
+    <string name="notification_unread_badge_channel_description">Uygulama simgesindeki rozeti okunmamış mesaj sayısıyla gösterir</string>
+    <plurals name="notification_unread_badge_title">
+        <item quantity="one">%1$d okunmamış mesaj</item>
+        <item quantity="other">%1$d okunmamış mesaj</item>
+    </plurals>
+    <string name="notification_unread_badge_text">Gelen kutusunu açmak için dokunun</string>
+
     <string name="spam_title">Önemsiz</string>
     <string name="spam_empty">Önemsiz mesaj yok</string>
     <string name="spam_open">Önemsiz klasörünü aç</string>

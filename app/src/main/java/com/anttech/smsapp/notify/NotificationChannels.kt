@@ -25,6 +25,14 @@ object NotificationChannels {
      */
     const val SEND_FAILURES = "send_failures"
 
+    /**
+     * The launcher badge's carrier. Android has no API that sets an icon badge
+     * directly: launchers derive it from active notifications on a channel that
+     * allows badges. This channel is silent and low-importance because its
+     * notification exists to carry a count, not to interrupt.
+     */
+    const val UNREAD_BADGE = "unread_badge"
+
     fun ensure(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
 
@@ -57,6 +65,23 @@ object NotificationChannels {
         }
 
         manager.createNotificationChannel(failures)
+
+        // Badge-only channel: no sound, no vibration, low importance. Launchers
+        // that render a numeric badge read the notification's number; the rest
+        // show at least the dot. The notification behind it is posted only while
+        // unread messages exist (see UnreadBadgeNotifier).
+        val badge = NotificationChannel(
+            UNREAD_BADGE,
+            context.getString(R.string.notification_unread_badge_channel_name),
+            NotificationManager.IMPORTANCE_LOW,
+        ).apply {
+            description = context.getString(R.string.notification_unread_badge_channel_description)
+            enableVibration(false)
+            setSound(null, null)
+            setShowBadge(true)
+        }
+
+        manager.createNotificationChannel(badge)
         android.util.Log.d(LogTags.STORE, "Notification channels ready")
     }
 

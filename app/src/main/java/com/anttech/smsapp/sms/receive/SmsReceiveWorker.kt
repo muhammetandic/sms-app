@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import com.anttech.smsapp.data.DataGraph
 import com.anttech.smsapp.notify.IncomingMessageNotifier
+import com.anttech.smsapp.notify.UnreadBadgeNotifier
 import com.anttech.smsapp.sms.block.BlockedSenders
 
 /**
@@ -37,6 +38,15 @@ object SmsReceiveWorker {
         }
 
         val conversationId = graph.conversationRepository.conversationIdFor(message.address)
+
+        // The launcher badge has to outlive this broadcast: the process may be
+        // kept alive only long enough to deliver the message, and no activity
+        // will exist to observe the store. One aggregate read is enough to
+        // update it, including for a muted conversation, which still counts.
+        runCatching {
+            UnreadBadgeNotifier(context).update(graph.conversationRepository.unreadTotal())
+        }.onFailure { Log.w(LogTags.RECEIVE, "Failed to refresh the unread badge", it) }
+
         if (conversationId != null) {
             val spam = graph.conversationRepository.isSpam(conversationId)
             // A conversation the user moved to spam stays quiet. A blocked sender

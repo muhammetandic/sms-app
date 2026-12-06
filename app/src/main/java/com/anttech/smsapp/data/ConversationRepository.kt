@@ -38,6 +38,16 @@ class ConversationRepository(
         conversationDao.observeArchivedConversations()
 
     /**
+     * Total unread messages for the launcher badge, observed so the badge
+     * follows every read, delete and archive without each caller remembering
+     * to refresh it.
+     */
+    fun observeUnreadTotal(): Flow<Int> = conversationDao.observeUnreadTotal()
+
+    /** The same total as a one-shot read, for paths that outlive the UI. */
+    suspend fun unreadTotal(): Int = conversationDao.unreadTotal()
+
+    /**
      * Marks a conversation read in the store and mirrors the change to every
      * provider message this app can identify in it, so the system inbox's badge
      * clears with this app's.

@@ -417,34 +417,39 @@ fun SettingsScreen(
 
             item(key = "about") {
                 SettingsSection(title = stringResource(R.string.settings_about)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = stringResource(R.string.settings_version),
-                            style = MaterialTheme.typography.bodyLarge,
-                        )
-                        Text(
-                            text = state.versionName,
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.settings_version),
+                                style = MaterialTheme.typography.bodyLarge,
+                            )
+                            Text(
+                                text = state.versionName,
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                         Text(
                             text = stringResource(R.string.settings_privacy_policy),
                             style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.clickable {
-                                runCatching {
-                                    context.startActivity(
-                                        Intent(
-                                            Intent.ACTION_VIEW,
-                                            Uri.parse("https://github.com/muhammetandic/sms-app/blob/main/PRIVACY_POLICY.md"),
-                                        ),
-                                    )
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    runCatching {
+                                        context.startActivity(
+                                            Intent(
+                                                Intent.ACTION_VIEW,
+                                                Uri.parse("https://github.com/muhammetandic/sms-app/blob/main/PRIVACY_POLICY.md"),
+                                            ),
+                                        )
+                                    }
                                 }
-                            }.padding(top = 12.dp),
+                                .padding(vertical = 12.dp),
                         )
                     }
                 }

@@ -14,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.lifecycleScope
 import com.anttech.smsapp.data.DataGraph
 import com.anttech.smsapp.data.telephony.ProviderChangeObserver
+import com.anttech.smsapp.notify.UnreadBadgeNotifier
 import com.anttech.smsapp.ui.ComposeRequest
 import com.anttech.smsapp.ui.SmsApp
 import com.anttech.smsapp.ui.compose.ComposeIntentParser
@@ -22,6 +23,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -46,6 +48,17 @@ class MainActivity : ComponentActivity() {
         if (initial != null) nextRequestToken = initial.requestToken
         launchTarget = initial
         val graph = DataGraph.get(this)
+
+        // The launcher badge is a silent notification carrying the unread total.
+        // Observing the store here keeps it in step with every read, delete and
+        // archive made from the UI; background paths that change the count
+        // (receive, notification actions) refresh it themselves.
+        val badgeNotifier = UnreadBadgeNotifier(this)
+        lifecycleScope.launch {
+            graph.conversationRepository.observeUnreadTotal()
+                .distinctUntilChanged()
+                .collect { unreadCount -> badgeNotifier.update(unreadCount) }
+        }
 
         // Two startup chores that must not block the first frame. A message can
         // be persisted as SENDING, then have its send result delivered to a dead

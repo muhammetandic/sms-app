@@ -38,6 +38,20 @@ object NotificationIds {
     fun forFailedSend(conversationId: Long?): Int = FAILED_SEND_BASE + slot(conversationId)
 
     /**
+     * The single launcher-badge notification. Unlike the per-conversation
+     * alerts this one is not keyed by anything: it is one silent, ongoing entry
+     * whose number is the whole store's unread total.
+     */
+    const val UNREAD_BADGE = 6_000
+
+    /**
+     * Request code for the badge's content intent. Its own slot so it cannot
+     * resolve to the failed-send intent for a null conversation, whose request
+     * code is zero and whose extras `PendingIntent` equality ignores.
+     */
+    const val UNREAD_BADGE_REQUEST = 6_001
+
+    /**
      * The conversation-derived slot for PendingIntent request codes. Distinct
      * from the notification-id space so a notification id and a request code
      * never collide; the caller multiplies by its own action stride, so the

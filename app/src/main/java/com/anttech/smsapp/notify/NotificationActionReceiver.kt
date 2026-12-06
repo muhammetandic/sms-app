@@ -68,6 +68,15 @@ class NotificationActionReceiver(
             } catch (error: Exception) {
                 Log.e(LogTags.RECEIVE, "Failed to apply notification action $action", error)
             } finally {
+                // A notification action can run with no activity alive, so the
+                // launcher badge is refreshed here rather than left to a store
+                // observer that may not exist. Best-effort: the action itself
+                // has already been applied.
+                runCatching {
+                    UnreadBadgeNotifier(appContext).update(
+                        DataGraph.get(appContext).conversationRepository.unreadTotal(),
+                    )
+                }.onFailure { Log.w(LogTags.RECEIVE, "Failed to refresh the unread badge", it) }
                 inFlight.decrementAndGet()
                 // Null in unit tests, where the broadcast never had a real
                 // pending result to hold open. Guarded because this is a

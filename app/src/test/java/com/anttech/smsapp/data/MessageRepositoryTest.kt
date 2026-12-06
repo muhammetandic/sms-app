@@ -166,6 +166,44 @@ class MessageRepositoryTest {
         assertEquals(2, repository.observeMessages(conversation.id).first().size)
     }
 
+    /**
+     * The launcher badge reads this total: it has to add every conversation
+     * together and follow a read back down, or the icon would keep a count the
+     * inbox no longer shows.
+     */
+    @Test
+    fun `unread total sums conversations and follows a read`() = runTest {
+        repository.recordInbound(inbound(address = "+15551111111"), partCount = 1)
+        repository.recordInbound(inbound(address = "+15552222222", body = "second"), partCount = 1)
+        repository.recordInbound(inbound(address = "+15552222222", body = "third"), partCount = 1)
+
+        assertEquals(3, conversations.observeUnreadTotal().first())
+        assertEquals(3, conversations.unreadTotal())
+
+        conversations.setConversationsRead(setOf(conversations.conversationIdFor("+15552222222")!!))
+
+        assertEquals(1, conversations.observeUnreadTotal().first())
+    }
+
+    /**
+     * Archiving hides a thread without answering it, so its messages still
+     * belong in the badge; moving to spam does answer it, and the spam move
+     * zeroes the count.
+     */
+    @Test
+    fun `archived unread is counted but spam is not`() = runTest {
+        repository.recordInbound(inbound(address = "+15551111111"), partCount = 1)
+        repository.recordInbound(inbound(address = "+15552222222"), partCount = 1)
+        val first = conversations.conversationIdFor("+15551111111")!!
+        val second = conversations.conversationIdFor("+15552222222")!!
+
+        conversations.setConversationsArchived(listOf(first), isArchived = true)
+        assertEquals(2, conversations.observeUnreadTotal().first())
+
+        conversations.setConversationSpam(second, isSpam = true)
+        assertEquals(1, conversations.observeUnreadTotal().first())
+    }
+
     @Test
     fun `messages from same sender share one conversation`() = runTest {
         repository.recordInbound(inbound(body = "a", timestamp = 1L), partCount = 1)

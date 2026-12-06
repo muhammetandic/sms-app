@@ -85,6 +85,20 @@ interface ConversationDao {
     )
     fun observeArchivedConversations(): Flow<List<ConversationSummary>>
 
+    /**
+     * The unread messages across every folder the badge speaks for.
+     *
+     * Spam is excluded because it is mail the user has dismissed, and the spam
+     * move already zeroes the count; the guard keeps a stale row from leaking
+     * into the launcher badge. Archived conversations are included: they still
+     * hold messages the user has not read.
+     */
+    @Query("SELECT COALESCE(SUM(unread_count), 0) FROM conversations WHERE is_spam = 0")
+    fun observeUnreadTotal(): Flow<Int>
+
+    @Query("SELECT COALESCE(SUM(unread_count), 0) FROM conversations WHERE is_spam = 0")
+    suspend fun unreadTotal(): Int
+
     @Query("SELECT * FROM conversations WHERE id = :id")
     suspend fun getById(id: Long): ConversationEntity?
 

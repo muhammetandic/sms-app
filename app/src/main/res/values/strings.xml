@@ -90,6 +90,17 @@
     <string name="notification_send_failed_title_generic">Message not sent</string>
     <string name="notification_send_failed_text">Tap to open the thread and try again.</string>
 
+    <!-- The silent, ongoing notification that carries the launcher badge count.
+         Its channel name and description are what the user sees in system
+         notification settings, so they explain the badge rather than a message. -->
+    <string name="notification_unread_badge_channel_name">Unread messages</string>
+    <string name="notification_unread_badge_channel_description">Shows the app icon badge with the number of unread messages</string>
+    <plurals name="notification_unread_badge_title">
+        <item quantity="one">%1$d unread message</item>
+        <item quantity="other">%1$d unread messages</item>
+    </plurals>
+    <string name="notification_unread_badge_text">Tap to open the inbox</string>
+
     <string name="spam_title">Spam</string>
     <string name="spam_empty">No spam messages</string>
     <string name="spam_open">Open spam folder</string>
