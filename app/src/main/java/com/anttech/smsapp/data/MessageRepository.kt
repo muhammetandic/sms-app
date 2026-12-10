@@ -16,6 +16,7 @@ import com.anttech.smsapp.data.telephony.ProviderMessageMapper
 import com.anttech.smsapp.data.telephony.ProviderRowRef
 import com.anttech.smsapp.data.telephony.TelephonyMessageWriter
 import com.anttech.smsapp.data.telephony.NoopTelephonyMessageWriter
+import com.anttech.smsapp.sms.block.BlockedSenders
 import com.anttech.smsapp.sms.receive.InboundMessage
 import com.anttech.smsapp.sms.receive.InboundMessageKey
 import androidx.room.withTransaction
@@ -65,8 +66,9 @@ class MessageRepository(
         draftDao: DraftDao,
         telephonyWriter: TelephonyMessageWriter = NoopTelephonyMessageWriter(),
         database: SmsDatabase? = null,
+        blockedSenders: BlockedSenders? = null,
     ) : this(
-        ConversationRepository(conversationDao, messageDao, telephonyWriter),
+        ConversationRepository(conversationDao, messageDao, telephonyWriter, blockedSenders),
         messageDao,
         draftDao,
         telephonyWriter,

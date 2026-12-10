@@ -24,12 +24,20 @@ class DataGraph private constructor(
 
     private val database = SmsDatabase.get(context)
 
+    /**
+     * Shared blocked-senders list so adding a number from one surface (e.g.
+     * the phone-actions sheet) is immediately visible to the settings screen
+     * and the receive path without reloading.
+     */
+    val blockedSenders: BlockedSenders = BlockedSenders(context)
+
     val messageRepository: MessageRepository = injectedRepository ?: MessageRepository(
         conversationDao = database.conversationDao(),
         messageDao = database.messageDao(),
         draftDao = database.draftDao(),
         telephonyWriter = PlatformTelephonyMessageWriter(context),
         database = database,
+        blockedSenders = blockedSenders,
     )
 
     /**
@@ -60,13 +68,6 @@ class DataGraph private constructor(
      * one cache instead of each building its own and re-querying the provider.
      */
     val contactNames: ContactNameResolver = ContactNameResolver(context)
-
-    /**
-     * Shared blocked-senders list so adding a number from one surface (e.g.
-     * the phone-actions sheet) is immediately visible to the settings screen
-     * and the receive path without reloading.
-     */
-    val blockedSenders: BlockedSenders = BlockedSenders(context)
 
     /**
      * Backfills messages the provider already holds.

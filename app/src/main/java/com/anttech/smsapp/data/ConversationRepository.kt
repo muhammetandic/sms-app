@@ -8,6 +8,7 @@ import com.anttech.smsapp.data.local.MessageDao
 import com.anttech.smsapp.data.telephony.NoopTelephonyMessageWriter
 import com.anttech.smsapp.data.telephony.ProviderRowRef
 import com.anttech.smsapp.data.telephony.TelephonyMessageWriter
+import com.anttech.smsapp.sms.block.BlockedSenders
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -27,6 +28,12 @@ class ConversationRepository(
     private val messageDao: MessageDao,
     /** Mirrors local mutations back to the platform provider. Test default is a no-op. */
     private val telephonyWriter: TelephonyMessageWriter = NoopTelephonyMessageWriter(),
+    /**
+     * Senders the user has blocked. Manual spam/restore keeps this in step so a
+     * sender marked as spam stays filtered after the conversation is deleted and
+     * a new message arrives. Null in tests that do not exercise blocking.
+     */
+    private val blockedSenders: BlockedSenders? = null,
 ) {
 
     fun observeConversations(): Flow<List<ConversationSummary>> = conversationDao.observeConversations()
@@ -100,9 +107,16 @@ class ConversationRepository(
      *
      * Messages are kept rather than deleted so the folder is viewable and the
      * move is reversible; only the inbox/spam split changes.
+     *
+     * A manual spam move also blocks the sender so future messages from that
+     * sender are filtered even if this conversation is later deleted. Restore
+     * unblocks it. Group conversations only change the folder flag because the
+     * block list is per sender.
      */
-    suspend fun setConversationSpam(conversationId: Long, isSpam: Boolean) =
+    suspend fun setConversationSpam(conversationId: Long, isSpam: Boolean) {
+        syncBlockedSender(conversationId, isSpam)
         conversationDao.setSpam(conversationId, isSpam)
+    }
 
     /** Whether a conversation is in the spam folder, so its arrivals stay quiet. */
     suspend fun isSpam(conversationId: Long): Boolean = conversationDao.isSpam(conversationId) == true
@@ -158,6 +172,7 @@ class ConversationRepository(
      */
     suspend fun setConversationsSpam(ids: Collection<Long>, isSpam: Boolean) {
         if (ids.isEmpty()) return
+        syncBlockedSenders(ids, isSpam)
         conversationDao.setSpam(ids.toList(), isSpam)
     }
 
@@ -280,6 +295,29 @@ class ConversationRepository(
 
     /** Every conversation id, so a store-wide mark-all-read can cancel each alert. */
     suspend fun conversationIds(): List<Long> = conversationDao.allIds()
+
+    private suspend fun syncBlockedSenders(ids: Collection<Long>, isSpam: Boolean) {
+        val blocked = blockedSenders ?: return
+        ids.forEach { id ->
+            val address = conversationDao.getById(id)?.displayAddress ?: return@forEach
+            syncBlockedAddress(address, isSpam, blocked)
+        }
+    }
+
+    private suspend fun syncBlockedSender(conversationId: Long, isSpam: Boolean) {
+        val blocked = blockedSenders ?: return
+        val address = conversationDao.getById(conversationId)?.displayAddress ?: return
+        syncBlockedAddress(address, isSpam, blocked)
+    }
+
+    private fun syncBlockedAddress(address: String, isSpam: Boolean, blocked: BlockedSenders) {
+        val members = AddressNormalizer.membersOf(address)
+        // Only single-sender conversations map cleanly to the block list; a group
+        // has no single sender to block without surprising side effects.
+        if (members.size != 1) return
+        val member = members.single()
+        if (isSpam) blocked.add(member) else blocked.remove(member)
+    }
 
     /**
      * The provider rows behind a batch of local provider ids, for write-back.

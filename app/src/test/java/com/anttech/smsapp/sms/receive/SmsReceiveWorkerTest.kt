@@ -4,6 +4,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.anttech.smsapp.data.DataGraph
 import com.anttech.smsapp.data.MessageRepository
 import com.anttech.smsapp.data.local.SmsDatabase
+import com.anttech.smsapp.sms.block.BlockedSenders
 import com.anttech.smsapp.testing.RecordingTelephonyMessageWriter
 import com.anttech.smsapp.testing.inlineInMemoryDatabase
 import java.io.File
@@ -36,16 +37,21 @@ class SmsReceiveWorkerTest {
     // surfaces that work in whole conversations.
     private val conversations get() = repository.conversations
     private lateinit var writer: RecordingTelephonyMessageWriter
+    private lateinit var blockedSenders: BlockedSenders
 
     @Before
     fun setUp() {
+        context.getSharedPreferences("sms_blocks", android.content.Context.MODE_PRIVATE).edit().clear().commit()
         database = inlineInMemoryDatabase(context, SmsDatabase::class.java)
         writer = RecordingTelephonyMessageWriter()
+        blockedSenders = BlockedSenders(context)
         repository = MessageRepository(
             database.conversationDao(),
             database.messageDao(),
             database.draftDao(),
             writer,
+            database,
+            blockedSenders,
         )
         DataGraph.overrideForTest(context, repository)
     }
@@ -94,6 +100,25 @@ class SmsReceiveWorkerTest {
 
         assertTrue(result is androidx.work.ListenableWorker.Result.Failure)
         assertTrue("the poisoned file must not stay in the queue", !file.exists())
+    }
+
+    @Test
+    fun `manual spam keeps future messages from the same sender out of the inbox after deletion`() {
+        val address = "+15551234567"
+        val conversationId = runBlocking {
+            repository.recordInbound(InboundMessage(address, "first", 1L, 1), 1)
+            conversations.conversationIdFor(address)!!
+        }
+        runBlocking { conversations.setConversationSpam(conversationId, isSpam = true) }
+        runBlocking { conversations.deleteConversation(conversationId) }
+
+        awaitReceive(listOf(SmsPart(originatingAddress = address, messageBody = "second", timestampMillis = 2L)))
+
+        val inbox = runBlocking { conversations.observeConversations().first() }
+        val spam = runBlocking { conversations.observeSpamConversations().first() }
+        assertTrue("deleted spam thread must not reappear in inbox", inbox.isEmpty())
+        assertEquals(1, spam.size)
+        assertEquals(1, runBlocking { repository.observeMessages(spam.single().id).first().size })
     }
 
     /** Runs one receive batch synchronously. */
