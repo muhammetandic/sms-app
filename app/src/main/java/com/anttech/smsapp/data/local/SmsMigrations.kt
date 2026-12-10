@@ -398,4 +398,25 @@ internal object SmsMigrations {
             )
         }
     }
+
+    /**
+     * Stores blocked senders in Room instead of SharedPreferences.
+     *
+     * The table starts empty; existing SharedPreferences entries are imported
+     * once by [com.anttech.smsapp.sms.block.BlockedSenders] when it first
+     * observes an empty table with legacy prefs present. That keeps the data
+     * migration off the SQL path (prefs are not readable from SQLite) while
+     * making the schema transition itself safe and reversible at the app level.
+     */
+    val MIGRATION_17_18 = object : Migration(17, 18) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `blocked_senders` (" +
+                    "`address_key` TEXT NOT NULL, " +
+                    "`display_address` TEXT NOT NULL, " +
+                    "`blocked_at` INTEGER NOT NULL, " +
+                    "PRIMARY KEY(`address_key`))",
+            )
+        }
+    }
 }

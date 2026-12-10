@@ -10,6 +10,9 @@ import com.anttech.smsapp.testing.inlineInMemoryDatabase
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -44,7 +47,11 @@ class SmsReceiveWorkerTest {
         context.getSharedPreferences("sms_blocks", android.content.Context.MODE_PRIVATE).edit().clear().commit()
         database = inlineInMemoryDatabase(context, SmsDatabase::class.java)
         writer = RecordingTelephonyMessageWriter()
-        blockedSenders = BlockedSenders(context)
+        blockedSenders = BlockedSenders(
+            database.blockedSenderDao(),
+            CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
+            context,
+        )
         repository = MessageRepository(
             database.conversationDao(),
             database.messageDao(),
@@ -53,7 +60,7 @@ class SmsReceiveWorkerTest {
             database,
             blockedSenders,
         )
-        DataGraph.overrideForTest(context, repository)
+        DataGraph.overrideForTest(context, repository, blockedSenders)
     }
 
     @After

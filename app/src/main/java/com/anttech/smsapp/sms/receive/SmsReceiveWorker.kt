@@ -5,7 +5,6 @@ import android.util.Log
 import com.anttech.smsapp.data.DataGraph
 import com.anttech.smsapp.notify.IncomingMessageNotifier
 import com.anttech.smsapp.notify.UnreadBadgeNotifier
-import com.anttech.smsapp.sms.block.BlockedSenders
 
 /**
  * Off-main-thread processing for incoming SMS.
@@ -52,7 +51,7 @@ object SmsReceiveWorker {
             // A conversation the user moved to spam stays quiet. A blocked sender
             // lands in spam the moment the message is stored, also quiet. Both are
             // kept visible in their folders; only the alert is suppressed.
-            val freshlyBlocked = !spam && BlockedSenders(context).isBlocked(message.address)
+            val freshlyBlocked = !spam && graph.blockedSenders.isBlocked(message.address)
             if (freshlyBlocked) {
                 graph.conversationRepository.setConversationSpam(conversationId, true)
             }

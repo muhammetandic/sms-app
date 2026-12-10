@@ -13,6 +13,9 @@ import com.anttech.smsapp.sync.GoogleAccessTokenProvider
 import com.anttech.smsapp.sync.HttpDriveClient
 import com.anttech.smsapp.sync.SyncRepository
 import com.anttech.smsapp.sync.SyncSettings
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 
 /**
  * Entry point for data access, hiding construction of the stores.
@@ -20,16 +23,19 @@ import com.anttech.smsapp.sync.SyncSettings
 class DataGraph private constructor(
     context: Context,
     private val injectedRepository: MessageRepository? = null,
+    private val injectedBlockedSenders: BlockedSenders? = null,
 ) {
 
     private val database = SmsDatabase.get(context)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     /**
      * Shared blocked-senders list so adding a number from one surface (e.g.
      * the phone-actions sheet) is immediately visible to the settings screen
      * and the receive path without reloading.
      */
-    val blockedSenders: BlockedSenders = BlockedSenders(context)
+    val blockedSenders: BlockedSenders = injectedBlockedSenders
+        ?: BlockedSenders(database.blockedSenderDao(), scope, context)
 
     val messageRepository: MessageRepository = injectedRepository ?: MessageRepository(
         conversationDao = database.conversationDao(),
@@ -121,8 +127,12 @@ class DataGraph private constructor(
          * write to the real on-device database.
          */
         @VisibleForTesting
-        fun overrideForTest(context: Context, repository: MessageRepository?) {
-            instance = repository?.let { DataGraph(context.applicationContext, it) }
+        fun overrideForTest(
+            context: Context,
+            repository: MessageRepository?,
+            blockedSenders: BlockedSenders? = null,
+        ) {
+            instance = repository?.let { DataGraph(context.applicationContext, it, blockedSenders) }
         }
     }
 }

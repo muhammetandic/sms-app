@@ -15,8 +15,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         MessageFtsEntity::class,
         DraftEntity::class,
         ImportStateEntity::class,
+        BlockedSenderEntity::class,
     ],
-    version = 17,
+    version = 18,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -29,6 +30,8 @@ abstract class SmsDatabase : RoomDatabase() {
     abstract fun draftDao(): DraftDao
 
     abstract fun importStateDao(): ImportStateDao
+
+    abstract fun blockedSenderDao(): BlockedSenderDao
 
     companion object {
         private const val NAME = "sms.db"
@@ -49,6 +52,7 @@ abstract class SmsDatabase : RoomDatabase() {
         val MIGRATION_14_15 = SmsMigrations.MIGRATION_14_15
         val MIGRATION_15_16 = SmsMigrations.MIGRATION_15_16
         val MIGRATION_16_17 = SmsMigrations.MIGRATION_16_17
+        val MIGRATION_17_18 = SmsMigrations.MIGRATION_17_18
 
         @Volatile
         private var instance: SmsDatabase? = null
@@ -77,6 +81,7 @@ abstract class SmsDatabase : RoomDatabase() {
                     MIGRATION_14_15,
                     MIGRATION_15_16,
                     MIGRATION_16_17,
+                    MIGRATION_17_18,
                 )
                 .build()
     }
