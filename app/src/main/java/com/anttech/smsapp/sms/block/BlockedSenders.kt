@@ -33,6 +33,9 @@ class BlockedSenders(
 
     private val _blocks = MutableStateFlow<Set<String>>(emptySet())
     val blocks: StateFlow<Set<String>> = _blocks.asStateFlow()
+    /** All blocked senders as stored, newest first, for the settings screen. */
+    private val _all = MutableStateFlow<List<BlockedSenderEntity>>(emptyList())
+    val all: StateFlow<List<BlockedSenderEntity>> = _all.asStateFlow()
     private val loaded = AtomicBoolean(false)
 
     init {
@@ -40,6 +43,7 @@ class BlockedSenders(
             migrateLegacyPrefs(context)
             dao.observeAll().collect { rows ->
                 _blocks.value = rows.map { it.addressKey }.toSet()
+                _all.value = rows
                 loaded.set(true)
             }
         }

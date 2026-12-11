@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -33,12 +34,18 @@ import kotlinx.coroutines.launch
  * the screen's lifecycle; the rest is preference state, which is why it lives
  * here where it can be read and written in one place.
  */
+/** One blocked sender as the settings list shows it: what was entered, plus the canonical key used to match it. */
+data class BlockedSenderEntry(
+    val addressKey: String,
+    val displayAddress: String,
+)
+
 data class SettingsUiState(
     val versionName: String = "",
     val subscriptions: List<SmsSubscription> = emptyList(),
     val preferredSubscriptionId: Int? = null,
     val notificationActions: Map<String, Boolean> = emptyMap(),
-    val blockedSenders: Set<String> = emptySet(),
+    val blockedSenders: List<BlockedSenderEntry> = emptyList(),
     val syncEnabled: Boolean = false,
     val syncStatus: SyncStatus = SyncStatus.NEVER,
     val syncLastSyncedAt: Long? = null,
@@ -97,8 +104,13 @@ class SettingsViewModel(
     private val syncState = MutableStateFlow(syncSettings.state.value)
     private val syncing = MutableStateFlow(false)
 
+    private val blockedSenderEntries =
+        blockedSenders.all.map { rows ->
+            rows.map { BlockedSenderEntry(it.addressKey, it.displayAddress) }
+        }
+
     val uiState: StateFlow<SettingsUiState> = combine(
-        blockedSenders.blocks,
+        blockedSenderEntries,
         preferredSubscriptionId,
         notificationActionStates,
         syncState,
@@ -129,7 +141,7 @@ class SettingsViewModel(
             subscriptions = subscriptions,
             preferredSubscriptionId = preferredSubscriptionId.value,
             notificationActions = notificationActionStates.value,
-            blockedSenders = blockedSenders.blocks.value,
+            blockedSenders = blockedSenders.all.value.map { BlockedSenderEntry(it.addressKey, it.displayAddress) },
             syncEnabled = syncState.value.enabled,
             syncStatus = syncState.value.status,
             syncLastSyncedAt = syncState.value.lastSyncedAt,

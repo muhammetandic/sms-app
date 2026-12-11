@@ -130,4 +130,15 @@ class BlockedSendersTest {
                 .getStringSet("blocked_senders", emptySet())!!.isEmpty(),
         )
     }
+
+    @Test
+    fun `the kept list carries the entered display address`() = runBlocking {
+        val blocks = newBlocks()
+        blocks.add("+1 (555) 123 4567")
+
+        val stored = blocks.all.value
+        assertEquals(1, stored.size)
+        assertEquals("+15551234567", stored.first().addressKey)
+        assertEquals("+1 (555) 123 4567", stored.first().displayAddress)
+    }
 }

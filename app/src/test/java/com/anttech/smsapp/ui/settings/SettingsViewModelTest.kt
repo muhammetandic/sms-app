@@ -82,10 +82,24 @@ class SettingsViewModelTest {
             val blocked = model.uiState.first { it.blockedSenders.isNotEmpty() }.blockedSenders
             assertTrue(blockedSenders.isBlocked("+15551234567"))
 
-            model.unblock(blocked.first())
+            model.unblock(blocked.first().addressKey)
 
             assertTrue(model.uiState.first { it.blockedSenders.isEmpty() }.blockedSenders.isEmpty())
             assertFalse(blockedSenders.isBlocked("+15551234567"))
+        }
+
+    @Test
+    fun `the blocked list shows what was entered instead of the canonical form`() =
+        runTest(mainDispatcherRule.testDispatcher) {
+            val model = viewModel()
+            val blockedSenders = DataGraph.get(context).blockedSenders
+
+            model.block("+1 (555) 123 4567")
+
+            val entry = model.uiState.first { it.blockedSenders.isNotEmpty() }.blockedSenders.first()
+            assertEquals("+1 (555) 123 4567", entry.displayAddress)
+            assertEquals("+15551234567", entry.addressKey)
+            assertTrue(blockedSenders.isBlocked("+15551234567"))
         }
 
     @Test

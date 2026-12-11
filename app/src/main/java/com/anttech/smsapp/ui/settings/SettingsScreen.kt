@@ -23,6 +23,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -284,10 +285,12 @@ fun SettingsScreen(
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        Row(
+                        // The input is local to this screen. Clearing on submit is
+                        // fine whether or not the add succeeded: a duplicate or
+                        // empty number simply adds nothing.
+                        Column(
                             modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             OutlinedTextField(
                                 value = blockInput,
@@ -297,14 +300,15 @@ fun SettingsScreen(
                                 },
                                 shape = RoundedCornerShape(12.dp),
                                 singleLine = true,
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier.fillMaxWidth(),
                             )
-                            Button(
+                            FilledTonalButton(
                                 onClick = {
                                     onBlock(blockInput.trim())
                                     blockInput = ""
                                 },
                                 enabled = blockInput.isNotBlank(),
+                                modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Text(stringResource(R.string.settings_block_add))
                             }
@@ -316,17 +320,17 @@ fun SettingsScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        state.blockedSenders.forEach { sender ->
+                        state.blockedSenders.forEach { entry ->
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
-                                    text = sender,
+                                    text = entry.displayAddress.takeIf { it.isNotBlank() } ?: entry.addressKey,
                                     style = MaterialTheme.typography.bodyLarge,
                                     modifier = Modifier.weight(1f),
                                 )
-                                IconButton(onClick = { onUnblock(sender) }) {
+                                IconButton(onClick = { onUnblock(entry.addressKey) }) {
                                     Icon(
                                         imageVector = Icons.Filled.Close,
                                         contentDescription = stringResource(
